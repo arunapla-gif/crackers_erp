@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import 'package:crackers_erp/data/models/api_exceptions.dart';
@@ -19,6 +21,12 @@ class TransferLineDraft {
     this.productId,
     this.productCode = '',
     this.productName = '',
+    this.packs = 1,
+    this.looseQty = 0,
+    this.qtyPerPack = 1,
+    this.packUnit = 'Pack',
+    this.baseUnit = 'Qty',
+    this.isBundledRm = false,
     this.qty = 1,
     this.rate = 0,
     this.value = 0,
@@ -32,9 +40,60 @@ class TransferLineDraft {
   int? productId;
   String productCode;
   String productName;
+  int packs;
+  int looseQty;
+  int qtyPerPack;
+  String packUnit;
+  String baseUnit;
+  bool isBundledRm;
   int qty;
   double rate;
   double value;
+
+  void recalculateFromPackLoose() {
+    final safePacks = packs < 0 ? 0 : packs;
+    final safePerPack = qtyPerPack < 1 ? 1 : qtyPerPack;
+    if (isBundledRm && safePerPack > 1) {
+      final safeLoose = looseQty < 0 ? 0 : looseQty;
+      qty = (safePacks * safePerPack) + safeLoose;
+    } else {
+      looseQty = 0;
+      qty = safePacks;
+    }
+    recalculateValue();
+  }
+
+  void syncPacksFromQty() {
+    final safeQty = qty < 0 ? 0 : qty;
+    final safePerPack = qtyPerPack < 1 ? 1 : qtyPerPack;
+    if (isBundledRm && safePerPack > 1) {
+      packs = safeQty ~/ safePerPack;
+      looseQty = safeQty % safePerPack;
+    } else {
+      packs = safeQty;
+      looseQty = 0;
+    }
+  }
+
+  String formatBreakdown(int amount) {
+    final unitLabel = baseUnit.trim().isNotEmpty ? baseUnit.trim() : 'Qty';
+    if (!isBundledRm || qtyPerPack <= 1) {
+      return '$amount $unitLabel';
+    }
+    if (amount <= 0) {
+      return '0 $unitLabel';
+    }
+    final b = amount ~/ qtyPerPack;
+    final l = amount % qtyPerPack;
+    final pLabel = packUnit.trim().isNotEmpty ? packUnit.trim() : 'Pack';
+    if (b > 0 && l > 0) {
+      return '$amount $unitLabel ($b $pLabel + $l Loose)';
+    }
+    if (b > 0) {
+      return '$amount $unitLabel ($b $pLabel)';
+    }
+    return '$amount $unitLabel ($l Loose)';
+  }
 
   void recalculateValue() {
     value = double.parse((qty * rate).toStringAsFixed(2));
@@ -122,15 +181,62 @@ class TransferViewModel extends ChangeNotifier {
     final lowerName = row.productName.trim().toLowerCase();
     for (final s in _stockLedger) {
       if (s.godownId == row.fromGodownId &&
-          s.product.trim().toLowerCase() == lowerName) {
+          (row.productId != null && s.productId == row.productId ||
+              s.product.trim().toLowerCase() == lowerName)) {
         return s;
       }
     }
     return null;
   }
 
+  int stockQtyInGodown(int godownId, Product product) {
+    final lowerName = product.name.trim().toLowerCase();
+    for (final s in _stockLedger) {
+      if (s.godownId == godownId &&
+          (s.productId == product.id ||
+              s.product.trim().toLowerCase() == lowerName)) {
+        return s.qty;
+      }
+    }
+    return 0;
+  }
+
   int availableQtyForRow(TransferLineDraft row) =>
       sourceStockForRow(row)?.qty ?? 0;
+
+  int otherRowsCommittedQty(TransferLineDraft row) {
+    if (row.fromGodownId == null || row.productName.trim().isEmpty) {
+      return 0;
+    }
+    final lowerName = row.productName.trim().toLowerCase();
+    int total = 0;
+    for (final other in _rows) {
+      if (other.localId == row.localId) continue;
+      if (other.fromGodownId == row.fromGodownId &&
+          other.productName.trim().toLowerCase() == lowerName) {
+        total += math.max(0, other.qty);
+      }
+    }
+    return total;
+  }
+
+  int effectiveAvailableForRow(TransferLineDraft row) =>
+      math.max(0, availableQtyForRow(row) - otherRowsCommittedQty(row));
+
+  List<Product> selectableProductsForRow(TransferLineDraft row) {
+    final nonWip = _products.where((p) => !p.isWip && p.isActive).toList();
+    final fromId = row.fromGodownId;
+    if (fromId == null) {
+      return nonWip;
+    }
+    return nonWip.where((p) {
+      final isSelected =
+          (row.productId != null && p.id == row.productId) ||
+          p.name.trim().toLowerCase() == row.productName.trim().toLowerCase();
+      if (isSelected) return true;
+      return stockQtyInGodown(fromId, p) > 0;
+    }).toList();
+  }
 
   Future<void> loadAll() async {
     _isLoading = true;
@@ -218,7 +324,36 @@ class TransferViewModel extends ChangeNotifier {
     row.productId = product.id;
     row.productCode = product.code;
     row.productName = product.name;
+    row.isBundledRm = product.isBundledRm;
+    row.qtyPerPack = product.isBundledRm ? product.unitQty : 1;
+    row.packUnit = product.effectivePackUnit;
+    row.baseUnit = product.effectiveBaseUnit;
+
+    if (row.isBundledRm) {
+      final avail = effectiveAvailableForRow(row);
+      if (avail > 0 && avail < row.qtyPerPack) {
+        row.packs = 0;
+        row.looseQty = avail;
+      } else {
+        row.packs = 1;
+        row.looseQty = 0;
+      }
+      row.recalculateFromPackLoose();
+    } else {
+      if (row.qty <= 0) row.qty = 1;
+      row.syncPacksFromQty();
+    }
+
     _syncRowStockRate(row);
+    _safeNotify();
+  }
+
+  void updateRowPackLoose(int localId, {int? packs, int? looseQty}) {
+    final row = _findRow(localId);
+    if (row == null) return;
+    if (packs != null) row.packs = packs < 0 ? 0 : packs;
+    if (looseQty != null) row.looseQty = looseQty < 0 ? 0 : looseQty;
+    row.recalculateFromPackLoose();
     _safeNotify();
   }
 
@@ -226,8 +361,17 @@ class TransferViewModel extends ChangeNotifier {
     final row = _findRow(localId);
     if (row == null) return;
     row.qty = qty < 0 ? 0 : qty;
+    row.syncPacksFromQty();
     row.recalculateValue();
     _safeNotify();
+  }
+
+  void transferAllForRow(int localId) {
+    final row = _findRow(localId);
+    if (row == null) return;
+    final avail = effectiveAvailableForRow(row);
+    if (avail <= 0) return;
+    updateRowQty(localId, avail);
   }
 
   void _syncRowStockRate(TransferLineDraft row) {
@@ -247,6 +391,8 @@ class TransferViewModel extends ChangeNotifier {
       return false;
     }
 
+    final cumulativeBySourceAndProduct = <String, int>{};
+
     for (final row in _rows) {
       if (row.fromGodownId == null || row.toGodownId == null) {
         _errorMessage =
@@ -265,10 +411,15 @@ class TransferViewModel extends ChangeNotifier {
         _safeNotify();
         return false;
       }
+      final key =
+          '${row.fromGodownId}::${row.productName.trim().toLowerCase()}';
+      final cumulativeQty = (cumulativeBySourceAndProduct[key] ?? 0) + row.qty;
+      cumulativeBySourceAndProduct[key] = cumulativeQty;
+
       final available = availableQtyForRow(row);
-      if (available < row.qty) {
+      if (available < cumulativeQty) {
         _errorMessage =
-            'Insufficient stock for ${row.productName} in ${row.fromGodownName}. Available: $available.';
+            'Insufficient stock for ${row.productName} in ${row.fromGodownName}. Available: ${row.formatBreakdown(available)}.';
         _safeNotify();
         return false;
       }

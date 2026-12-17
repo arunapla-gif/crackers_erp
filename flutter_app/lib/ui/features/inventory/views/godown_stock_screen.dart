@@ -155,8 +155,22 @@ class _GodownStockScreenState extends State<GodownStockScreen> {
                         'Stock balances appear once purchases or inward transfers are recorded.',
                   )
                 else
-                  ...filtered.map(
-                    (item) => Card(
+                  ...filtered.map((item) {
+                    final matchedProduct = vm.productForEntry(item);
+                    final baseUnitLabel = matchedProduct != null
+                        ? matchedProduct.effectiveBaseUnit
+                        : '';
+                    final qtyBadgeLabel = baseUnitLabel.isNotEmpty
+                        ? '${formatIndianCount(item.qty)} $baseUnitLabel'
+                        : 'Qty: ${formatIndianCount(item.qty)}';
+                    final bundleBreakdown =
+                        (matchedProduct != null && matchedProduct.isBundledRm)
+                        ? matchedProduct.formatPackBreakdown(
+                            item.qty,
+                            includeTotal: false,
+                          )
+                        : null;
+                    return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       child: Padding(
                         padding: const EdgeInsets.all(14),
@@ -196,8 +210,16 @@ class _GodownStockScreenState extends State<GodownStockScreen> {
                                         backgroundColor: ErpTheme.godownTealSoft,
                                         foregroundColor: ErpTheme.godownTealDark,
                                       ),
+                                      if (bundleBreakdown != null)
+                                        ErpBadge(
+                                          label: bundleBreakdown,
+                                          backgroundColor:
+                                              ErpTheme.purchasesOrangeSoft,
+                                          foregroundColor:
+                                              ErpTheme.purchasesOrangeDark,
+                                        ),
                                       Text(
-                                        'Avg Rate: ${formatInr(item.avgRate)}',
+                                        'Avg Rate: ${formatInr(item.avgRate)}${baseUnitLabel.isNotEmpty ? '/$baseUnitLabel' : ''}',
                                         style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
@@ -214,7 +236,7 @@ class _GodownStockScreenState extends State<GodownStockScreen> {
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 ErpBadge(
-                                  label: 'Qty: ${formatIndianCount(item.qty)}',
+                                  label: qtyBadgeLabel,
                                   backgroundColor: ErpTheme.slate100,
                                   foregroundColor: ErpTheme.slate900,
                                 ),
@@ -232,8 +254,8 @@ class _GodownStockScreenState extends State<GodownStockScreen> {
                           ],
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  }),
               ],
             ),
           );

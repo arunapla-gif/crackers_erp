@@ -308,16 +308,20 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
                                   vm.selectRowGodown(row.localId, g),
                               onUpdateNumbers: ({
                                 int? packs,
+                                int? looseQty,
                                 double? rate,
                                 double? discount,
                                 double? taxRate,
                               }) => vm.updateRowNumbers(
                                 row.localId,
                                 packs: packs,
+                                looseQty: looseQty,
                                 rate: rate,
                                 discount: discount,
                                 taxRate: taxRate,
                               ),
+                              onUpdateTotalQty: (totalQty) =>
+                                  vm.updateRowTotalQty(row.localId, totalQty),
                               onRemove: () => vm.removeRow(row.localId),
                             ),
                           );
@@ -325,7 +329,7 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
                         OutlinedButton.icon(
                           onPressed: vm.addRow,
                           icon: const Icon(Icons.add_circle_outline),
-                          label: const Text('+ Add Another Material Row'),
+                          label: const Text('Add Material Row'),
                         ),
                       ],
                     ),
@@ -642,6 +646,23 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
                           ),
                         ],
                       ),
+                      if (purchase.items.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: purchase.items.map((item) {
+                            final breakdown = item.formatQtyWithBreakdown(
+                              unitQty: vm.unitQtyForItem(item),
+                            );
+                            return ErpBadge(
+                              label: '${item.product}: $breakdown',
+                              backgroundColor: ErpTheme.slate100,
+                              foregroundColor: ErpTheme.slate800,
+                            );
+                          }).toList(),
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       Row(
                         children: [
@@ -709,6 +730,7 @@ class _PurchaseLineCard extends StatefulWidget {
     required this.onSelectProduct,
     required this.onSelectGodown,
     required this.onUpdateNumbers,
+    required this.onUpdateTotalQty,
     required this.onRemove,
     super.key,
   });
@@ -721,10 +743,12 @@ class _PurchaseLineCard extends StatefulWidget {
   final ValueChanged<Godown> onSelectGodown;
   final void Function({
     int? packs,
+    int? looseQty,
     double? rate,
     double? discount,
     double? taxRate,
   }) onUpdateNumbers;
+  final ValueChanged<int> onUpdateTotalQty;
   final VoidCallback onRemove;
 
   @override
@@ -733,6 +757,8 @@ class _PurchaseLineCard extends StatefulWidget {
 
 class _PurchaseLineCardState extends State<_PurchaseLineCard> {
   late final TextEditingController _packsCtrl;
+  late final TextEditingController _looseCtrl;
+  late final TextEditingController _totalQtyCtrl;
   late final TextEditingController _rateCtrl;
   late final TextEditingController _discountCtrl;
   late final TextEditingController _taxRateCtrl;
@@ -741,6 +767,10 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
   void initState() {
     super.initState();
     _packsCtrl = TextEditingController(text: '${widget.row.packs}');
+    _looseCtrl = TextEditingController(
+      text: widget.row.looseQty > 0 ? '${widget.row.looseQty}' : '',
+    );
+    _totalQtyCtrl = TextEditingController(text: '${widget.row.qty}');
     _rateCtrl = TextEditingController(
       text: widget.row.rate > 0 ? widget.row.rate.toStringAsFixed(2) : '',
     );
@@ -758,15 +788,23 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
   void didUpdateWidget(covariant _PurchaseLineCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     _syncInt(_packsCtrl, widget.row.packs);
+    _syncInt(_looseCtrl, widget.row.looseQty, emptyWhenZero: true);
+    _syncInt(_totalQtyCtrl, widget.row.qty);
     _syncDouble(_rateCtrl, widget.row.rate);
     _syncDouble(_discountCtrl, widget.row.discount, emptyWhenZero: true);
     _syncDouble(_taxRateCtrl, widget.row.taxRate);
   }
 
-  void _syncInt(TextEditingController ctrl, int value) {
-    final parsed = int.tryParse(ctrl.text.trim()) ?? 0;
+  void _syncInt(
+    TextEditingController ctrl,
+    int value, {
+    bool emptyWhenZero = false,
+  }) {
+    final text = ctrl.text.trim();
+    if (text.isEmpty && value == 0) return;
+    final parsed = int.tryParse(text);
     if (parsed != value) {
-      final next = '$value';
+      final next = (value == 0 && emptyWhenZero) ? '' : '$value';
       ctrl.value = TextEditingValue(
         text: next,
         selection: TextSelection.collapsed(offset: next.length),
@@ -794,6 +832,8 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
   @override
   void dispose() {
     _packsCtrl.dispose();
+    _looseCtrl.dispose();
+    _totalQtyCtrl.dispose();
     _rateCtrl.dispose();
     _discountCtrl.dispose();
     _taxRateCtrl.dispose();
@@ -847,30 +887,41 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               ErpBadge(
                 label: 'Item #${widget.index + 1}',
                 backgroundColor: ErpTheme.purchasesOrangeSoft,
                 foregroundColor: ErpTheme.purchasesOrangeDark,
               ),
-              const Spacer(),
-              Text(
-                'Net: ${formatInr(row.netAmt)}',
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w900,
-                  color: ErpTheme.ordersEmerald,
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton(
-                tooltip: 'Remove Row',
-                onPressed: widget.onRemove,
-                icon: const Icon(
-                  Icons.delete_outline_rounded,
-                  color: ErpTheme.dangerRose,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      'Net: ${formatInr(row.netAmt)}',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                        color: ErpTheme.ordersEmerald,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: 'Remove Row',
+                    onPressed: widget.onRemove,
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: ErpTheme.dangerRose,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -897,28 +948,53 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
                 options: godownOptions,
                 onSelected: widget.onSelectGodown,
               ),
-              TextField(
-                controller: _packsCtrl,
-                keyboardType: TextInputType.number,
-                onChanged: (val) =>
-                    widget.onUpdateNumbers(packs: int.tryParse(val.trim()) ?? 0),
-                decoration: InputDecoration(
-                  labelText: 'Packs (${row.packUnit})',
-                  suffixText: row.packUnit,
-                ),
-              ),
-              InputDecorator(
-                decoration: InputDecoration(
-                  labelText: 'Total Qty (${row.pricingUnit})',
-                ),
-                child: Text(
-                  '${row.qty} ${row.pricingUnit}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: ErpTheme.slate900,
+              if (row.isBundled) ...[
+                TextField(
+                  controller: _packsCtrl,
+                  keyboardType: TextInputType.number,
+                  onChanged: (val) => widget.onUpdateNumbers(
+                    packs: int.tryParse(val.trim()) ?? 0,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: '${row.packUnit} (×${row.qtyPerPack})',
+                    suffixText: row.packUnit,
                   ),
                 ),
-              ),
+                TextField(
+                  controller: _looseCtrl,
+                  keyboardType: TextInputType.number,
+                  onChanged: (val) => widget.onUpdateNumbers(
+                    looseQty: int.tryParse(val.trim()) ?? 0,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: '+ Loose (${row.pricingUnit})',
+                    hintText: '0',
+                    suffixText: row.pricingUnit,
+                  ),
+                ),
+                TextField(
+                  controller: _totalQtyCtrl,
+                  keyboardType: TextInputType.number,
+                  onChanged: (val) => widget.onUpdateTotalQty(
+                    int.tryParse(val.trim()) ?? 0,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: '= Total Qty (${row.pricingUnit})',
+                    suffixText: row.pricingUnit,
+                  ),
+                ),
+              ] else
+                TextField(
+                  controller: _totalQtyCtrl,
+                  keyboardType: TextInputType.number,
+                  onChanged: (val) => widget.onUpdateTotalQty(
+                    int.tryParse(val.trim()) ?? 0,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'Qty (${row.pricingUnit})',
+                    suffixText: row.pricingUnit,
+                  ),
+                ),
               TextField(
                 controller: _rateCtrl,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -927,8 +1003,8 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
                 onChanged: (val) => widget.onUpdateNumbers(
                   rate: double.tryParse(val.trim()) ?? 0,
                 ),
-                decoration: const InputDecoration(
-                  labelText: 'Rate (₹)',
+                decoration: InputDecoration(
+                  labelText: 'Rate / ${row.pricingUnit} (₹)',
                   prefixText: '₹',
                 ),
               ),
@@ -971,6 +1047,17 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
               ),
             ],
           ),
+          if (row.isBundled && row.productName.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '(${row.packs} ${row.packUnit} × ${row.qtyPerPack}) + ${row.looseQty} Loose = ${row.qty} ${row.pricingUnit}',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: ErpTheme.slate700,
+              ),
+            ),
+          ],
         ],
       ),
     );

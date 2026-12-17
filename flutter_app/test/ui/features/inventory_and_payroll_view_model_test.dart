@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:crackers_erp/data/repositories/employee_repository.dart';
@@ -8,6 +9,8 @@ import 'package:crackers_erp/domain/models/supplier.dart';
 import 'package:crackers_erp/ui/features/hr/view_models/payroll_view_model.dart';
 import 'package:crackers_erp/ui/features/inventory/view_models/purchase_view_model.dart';
 import 'package:crackers_erp/ui/features/inventory/view_models/transfer_view_model.dart';
+import 'package:crackers_erp/ui/features/inventory/views/purchase_entry_screen.dart';
+import 'package:crackers_erp/ui/features/inventory/views/stock_transfer_screen.dart';
 
 import '../../support/fakes.dart';
 
@@ -94,6 +97,62 @@ void main() {
       expect(await vm.savePurchase(), isFalse);
       expect(vm.errorMessage, contains('Destination Godown'));
     });
+
+    test('handles Bundles + Loose Pieces, two-way Total Qty auto-split, and lossless edit reload for 1K_PC_BOX_SK', () async {
+      api.productsData.add({
+        'id': 31,
+        'code': 'RM002',
+        'name': '1K_PC_BOX_SK',
+        'type': 'RM',
+        'category': 'Packing Boxes',
+        'tax': 18,
+        'rate': 3.20,
+        'unit_qty': 50,
+        'unit': 'Pcs',
+        'pack_unit': 'Bundle',
+        'status': 'Active',
+      });
+      await vm.loadAll();
+
+      final boxProduct = vm.rawMaterials.firstWhere((p) => p.name == '1K_PC_BOX_SK');
+      expect(boxProduct.formatPackBreakdown(518), equals('518 Pcs (10 Bundle + 18 Loose)'));
+      expect(boxProduct.formatPackBreakdown(500), equals('500 Pcs (10 Bundle)'));
+      expect(boxProduct.formatPackBreakdown(18), equals('18 Pcs (18 Loose)'));
+
+      final rowId = vm.rows.first.localId;
+      vm.selectSupplier(Supplier.fromJson(api.suppliersData.first));
+      vm.selectRowGodown(rowId, vm.godowns.first);
+      vm.selectRowProduct(rowId, boxProduct);
+
+      // 10 Bundles (x50) + 18 Loose = 518 Pcs * 3.20 = 1657.60 + 298.37 GST = 1955.97
+      vm.updateRowNumbers(rowId, packs: 10, looseQty: 18);
+      expect(vm.rows.first.qty, equals(518));
+      expect(vm.rows.first.amount, closeTo(1657.60, 0.01));
+      expect(vm.rows.first.taxAmt, closeTo(298.37, 0.01));
+      expect(vm.rows.first.netAmt, closeTo(1955.97, 0.01));
+
+      // Direct Total Qty override auto-splits into Bundles + Loose
+      vm.updateRowTotalQty(rowId, 18);
+      expect(vm.rows.first.packs, equals(0));
+      expect(vm.rows.first.looseQty, equals(18));
+      expect(vm.rows.first.qty, equals(18));
+
+      vm.updateRowTotalQty(rowId, 518);
+      expect(vm.rows.first.packs, equals(10));
+      expect(vm.rows.first.looseQty, equals(18));
+      expect(vm.rows.first.qty, equals(518));
+
+      expect(await vm.savePurchase(), isTrue);
+      expect(api.purchasesData.length, equals(1));
+
+      // Edit saved purchase reloads exact 10 Bundles + 18 Loose = 518 Pcs
+      final savedRecord = vm.history.first;
+      vm.editPurchase(savedRecord);
+      expect(vm.rows.first.packs, equals(10));
+      expect(vm.rows.first.looseQty, equals(18));
+      expect(vm.rows.first.qtyPerPack, equals(50));
+      expect(vm.rows.first.qty, equals(518));
+    });
   });
 
   group('TransferViewModel', () {
@@ -153,6 +212,88 @@ void main() {
       expect(await vm.saveTransfer(), isTrue);
       expect(api.lastSavedTransferPayload?['qty'], equals(15));
       expect(api.transfersData.length, equals(1));
+    });
+
+    test('filters to in-stock non-WIP items, supports Bundles + Loose transfer, and validates cumulative multi-row stock', () async {
+      api.productsData.addAll([
+        {
+          'id': 31,
+          'code': 'RM002',
+          'name': '1K_PC_BOX_SK',
+          'type': 'RM',
+          'category': 'Packing Boxes',
+          'tax': 18,
+          'rate': 3.20,
+          'unit_qty': 50,
+          'unit': 'Pcs',
+          'pack_unit': 'Bundle',
+          'status': 'Active',
+        },
+        {
+          'id': 91,
+          'code': 'WIP018',
+          'name': '1000 (400)',
+          'type': 'WIP',
+          'category': 'BOX PACKING',
+          'unit': 'Box',
+          'status': 'Active',
+        },
+      ]);
+      api.stockLedgerData.add({
+        'id': 2,
+        'godownId': 1,
+        'godownName': 'Main RM Godown',
+        'productId': 31,
+        'product': '1K_PC_BOX_SK',
+        'qty': 518,
+        'avgRate': 3.20,
+        'value': 1657.60,
+      });
+
+      await vm.loadAll();
+      vm.selectVehicle(vm.vehicles.first);
+
+      final row1Id = vm.rows.first.localId;
+      vm.selectFromGodown(row1Id, vm.godowns[0]);
+      vm.selectToGodown(row1Id, vm.godowns[1]);
+
+      // Selectable products in godown 1 exclude WIP and exclude 0-stock items
+      final selectable = vm.selectableProductsForRow(vm.rows.first);
+      expect(selectable.any((p) => p.isWip), isFalse);
+      expect(selectable.map((p) => p.name), containsAll(['Finished Sparklers Box', '1K_PC_BOX_SK']));
+
+      final boxRm = selectable.firstWhere((p) => p.name == '1K_PC_BOX_SK');
+      vm.selectProduct(row1Id, boxRm);
+      expect(vm.rows.first.isBundledRm, isTrue);
+
+      // 7 Bundles + 10 Loose = 360 Pcs
+      vm.updateRowPackLoose(row1Id, packs: 7, looseQty: 10);
+      expect(vm.rows.first.qty, equals(360));
+      expect(vm.rows.first.value, closeTo(1152.00, 0.01));
+
+      // Add second row pulling same product from same From Godown
+      vm.addRow();
+      final row2Id = vm.rows[1].localId;
+      vm.selectFromGodown(row2Id, vm.godowns[0]);
+      vm.selectToGodown(row2Id, vm.godowns[1]);
+      vm.selectProduct(row2Id, boxRm);
+
+      // Effective available for row 2 is 518 - 360 = 158 Pcs (3 Bundle + 8 Loose)
+      expect(vm.effectiveAvailableForRow(vm.rows[1]), equals(158));
+
+      // Trying 200 Pcs on row 2 exceeds cumulative 518 Pcs and is blocked
+      vm.updateRowQty(row2Id, 200);
+      expect(await vm.saveTransfer(), isFalse);
+      expect(vm.errorMessage, contains('Insufficient stock'));
+
+      // Transfer All on row 2 sets exact remaining 158 Pcs (3 Bundle + 8 Loose)
+      vm.transferAllForRow(row2Id);
+      expect(vm.rows[1].qty, equals(158));
+      expect(vm.rows[1].packs, equals(3));
+      expect(vm.rows[1].looseQty, equals(8));
+
+      expect(await vm.saveTransfer(), isTrue);
+      expect(api.lastSavedTransferPayload?['qty'], equals(518));
     });
   });
 
@@ -243,6 +384,89 @@ void main() {
       expect(saveOk, isTrue);
       expect(api.payrollsData.length, equals(2));
       expect(api.lastSavedPayrollPayload?['periodStr'], equals('24/04/2026 to 30/04/2026'));
+    });
+  });
+
+  group('Purchase & Stock Transfer 390x844 mobile UI', () {
+    testWidgets('renders Bundles + Loose fields cleanly without overflow on phone viewport', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final api = FakeApiClient();
+      api.productsData.add({
+        'id': 31,
+        'code': 'RM002',
+        'name': '1K_PC_BOX_SK',
+        'type': 'RM',
+        'category': 'Packing Boxes',
+        'tax': 18,
+        'rate': 3.20,
+        'unit_qty': 50,
+        'unit': 'Pcs',
+        'pack_unit': 'Bundle',
+        'status': 'Active',
+      });
+      api.stockLedgerData = [
+        {
+          'id': 2,
+          'godownId': 1,
+          'godownName': 'Main RM Godown',
+          'productId': 31,
+          'product': '1K_PC_BOX_SK',
+          'qty': 518,
+          'avgRate': 3.20,
+          'value': 1657.60,
+        },
+      ];
+
+      final purchaseVm = PurchaseViewModel(
+        inventoryRepository: InventoryRepository(apiClient: api),
+        masterRepository: MasterRepository(apiClient: api),
+      );
+      addTearDown(purchaseVm.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(home: PurchaseEntryScreen(viewModel: purchaseVm)),
+      );
+      await tester.pumpAndSettle();
+
+      final boxRm = purchaseVm.rawMaterials.firstWhere((p) => p.name == '1K_PC_BOX_SK');
+      purchaseVm.selectRowProduct(purchaseVm.rows.first.localId, boxRm);
+      purchaseVm.updateRowNumbers(purchaseVm.rows.first.localId, packs: 10, looseQty: 18);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Bundle (×50)'), findsOneWidget);
+      expect(find.textContaining('+ Loose (Pcs)'), findsOneWidget);
+      expect(find.textContaining('= Total Qty (Pcs)'), findsOneWidget);
+      expect(find.textContaining('518 Pcs'), findsWidgets);
+      expect(tester.takeException(), isNull);
+
+      final transferVm = TransferViewModel(
+        inventoryRepository: InventoryRepository(apiClient: api),
+        masterRepository: MasterRepository(apiClient: api),
+      );
+      addTearDown(transferVm.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(home: StockTransferScreen(viewModel: transferVm)),
+      );
+      await tester.pumpAndSettle();
+
+      final tRowId = transferVm.rows.first.localId;
+      transferVm.selectFromGodown(tRowId, transferVm.godowns[0]);
+      transferVm.selectToGodown(tRowId, transferVm.godowns[1]);
+      transferVm.selectProduct(tRowId, boxRm);
+      transferVm.updateRowPackLoose(tRowId, packs: 7, looseQty: 10);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Avail: 518 Pcs (10 Bundle + 18 Loose)'), findsOneWidget);
+      expect(find.textContaining('Transfer All (518)'), findsOneWidget);
+      expect(find.textContaining('Remaining in'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

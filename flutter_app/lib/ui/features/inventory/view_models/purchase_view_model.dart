@@ -20,6 +20,7 @@ class PurchaseLineDraft {
     this.productCode = '',
     this.productName = '',
     this.packs = 1,
+    this.looseQty = 0,
     this.qtyPerPack = 1,
     this.packUnit = 'Pack',
     this.pricingUnit = 'Kg',
@@ -39,6 +40,7 @@ class PurchaseLineDraft {
   String productCode;
   String productName;
   int packs;
+  int looseQty;
   int qtyPerPack;
   String packUnit;
   String pricingUnit;
@@ -50,10 +52,13 @@ class PurchaseLineDraft {
   double taxAmt;
   double netAmt;
 
+  bool get isBundled => qtyPerPack > 1;
+
   void recalculate() {
     final safePacks = packs < 0 ? 0 : packs;
     final safePerPack = qtyPerPack < 1 ? 1 : qtyPerPack;
-    qty = safePacks * safePerPack;
+    final safeLoose = (safePerPack > 1 && looseQty > 0) ? looseQty : 0;
+    qty = (safePacks * safePerPack) + safeLoose;
     amount = double.parse((qty * rate).toStringAsFixed(2));
     final taxable = math.max(0.0, amount - discount);
     taxAmt = double.parse((taxable * taxRate / 100.0).toStringAsFixed(2));
@@ -66,6 +71,7 @@ class PurchaseLineDraft {
       'productId': productId,
       'product': productName.trim(),
       'packs': packs,
+      'looseQty': isBundled ? looseQty : 0,
       'qtyPerPack': qtyPerPack,
       'pack_unit': packUnit,
       'pricing_unit': pricingUnit,
@@ -248,6 +254,7 @@ class PurchaseViewModel extends ChangeNotifier {
     row.productCode = product.code;
     row.productName = product.name;
     row.qtyPerPack = product.unitQty > 0 ? product.unitQty : 1;
+    row.looseQty = 0;
     row.packUnit = (product.packUnit?.trim().isNotEmpty ?? false)
         ? product.packUnit!.trim()
         : 'Pack';
@@ -261,6 +268,7 @@ class PurchaseViewModel extends ChangeNotifier {
   void updateRowNumbers(
     int localId, {
     int? packs,
+    int? looseQty,
     int? qtyPerPack,
     double? rate,
     double? discount,
@@ -269,12 +277,48 @@ class PurchaseViewModel extends ChangeNotifier {
     final row = _findRow(localId);
     if (row == null) return;
     if (packs != null) row.packs = packs < 0 ? 0 : packs;
+    if (looseQty != null) row.looseQty = looseQty < 0 ? 0 : looseQty;
     if (qtyPerPack != null) row.qtyPerPack = qtyPerPack < 1 ? 1 : qtyPerPack;
     if (rate != null) row.rate = rate < 0 ? 0 : rate;
     if (discount != null) row.discount = discount < 0 ? 0 : discount;
     if (taxRate != null) row.taxRate = taxRate < 0 ? 0 : taxRate;
     row.recalculate();
     _safeNotify();
+  }
+
+  void updateRowTotalQty(int localId, int totalQty) {
+    final row = _findRow(localId);
+    if (row == null) return;
+    final safeTotal = totalQty < 0 ? 0 : totalQty;
+    final perPack = row.qtyPerPack < 1 ? 1 : row.qtyPerPack;
+    if (perPack > 1) {
+      row.packs = safeTotal ~/ perPack;
+      row.looseQty = safeTotal % perPack;
+    } else {
+      row.packs = safeTotal;
+      row.looseQty = 0;
+    }
+    row.recalculate();
+    _safeNotify();
+  }
+
+  Product? findRawMaterial({int? productId, required String productName}) {
+    final cleanName = productName.trim().toLowerCase();
+    for (final p in _rawMaterials) {
+      if ((productId != null && p.id == productId) ||
+          p.name.trim().toLowerCase() == cleanName) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  int? unitQtyForItem(PurchaseItemEntry item) {
+    final matched = findRawMaterial(
+      productId: item.productId,
+      productName: item.product,
+    );
+    return matched?.unitQty;
   }
 
   void editPurchase(PurchaseRecord purchase) {
@@ -297,19 +341,44 @@ class PurchaseViewModel extends ChangeNotifier {
 
     if (purchase.items.isNotEmpty) {
       _rows = purchase.items.map((item) {
-        final inferredQtyPerPack = item.packs > 0
-            ? math.max(1, (item.qty / item.packs).round())
-            : 1;
+        final matchedRm = findRawMaterial(
+          productId: item.productId,
+          productName: item.product,
+        );
+        int perPack = 1;
+        int resolvedPacks = item.qty;
+        int resolvedLoose = 0;
+
+        if (matchedRm != null && matchedRm.unitQty > 1) {
+          perPack = matchedRm.unitQty;
+          if (item.packs >= 0 && item.packs * perPack <= item.qty) {
+            resolvedPacks = item.packs;
+            resolvedLoose = item.qty - (item.packs * perPack);
+          } else {
+            resolvedPacks = item.qty ~/ perPack;
+            resolvedLoose = item.qty % perPack;
+          }
+        } else if (item.packs > 0 &&
+            item.qty >= item.packs &&
+            item.qty % item.packs == 0) {
+          perPack = math.max(1, item.qty ~/ item.packs);
+          resolvedPacks = perPack > 1 ? item.packs : item.qty;
+          resolvedLoose = 0;
+        }
+
         final line = PurchaseLineDraft(
           localId: _nextLocalRowId++,
           godownId: item.godownId > 0 ? item.godownId : null,
           godownName: item.godownName ?? _godownNameById(item.godownId),
-          productId: item.productId,
+          productId: item.productId ?? matchedRm?.id,
+          productCode: matchedRm?.code ?? '',
           productName: item.product,
-          packs: item.packs > 0 ? item.packs : item.qty,
-          qtyPerPack: inferredQtyPerPack,
-          packUnit: item.packUnit ?? 'Pack',
-          pricingUnit: item.pricingUnit ?? 'Kg',
+          packs: resolvedPacks,
+          looseQty: resolvedLoose,
+          qtyPerPack: perPack,
+          packUnit: item.packUnit ?? matchedRm?.effectivePackUnit ?? 'Pack',
+          pricingUnit:
+              item.pricingUnit ?? matchedRm?.effectiveBaseUnit ?? 'Kg',
           qty: item.qty,
           rate: item.rate,
           amount: item.amount,

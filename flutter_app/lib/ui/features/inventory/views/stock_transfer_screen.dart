@@ -190,6 +190,7 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                           key: ValueKey(
                             'driver-${vm.selectedVehicle?.id ?? 'none'}-${vm.driverName}',
                           ),
+                          isExpanded: true,
                           initialValue: vm.availableDrivers.any(
                                 (d) => d.name == vm.driverName,
                               )
@@ -202,7 +203,10 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                           items: [
                             const DropdownMenuItem<String>(
                               value: '',
-                              child: Text('Select Driver'),
+                              child: Text(
+                                'Select Driver',
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                             ...vm.availableDrivers.map(
                               (d) => DropdownMenuItem<String>(
@@ -211,6 +215,7 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                                   d.phone.isNotEmpty
                                       ? '${d.name} (${d.phone})'
                                       : d.name,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             ),
@@ -260,7 +265,10 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                         ...vm.rows.asMap().entries.map((entry) {
                           final idx = entry.key;
                           final row = entry.value;
-                          final available = vm.availableQtyForRow(row);
+                          final available = vm.effectiveAvailableForRow(row);
+                          final selectableProducts = vm.selectableProductsForRow(
+                            row,
+                          );
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 12),
                             child: _TransferLineCard(
@@ -268,7 +276,10 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                               index: idx,
                               row: row,
                               availableQty: available,
-                              products: vm.products,
+                              products: selectableProducts,
+                              stockQtyLookup: (p) => row.fromGodownId == null
+                                  ? null
+                                  : vm.stockQtyInGodown(row.fromGodownId!, p),
                               godowns: vm.godowns,
                               onSelectFromGodown: (g) =>
                                   vm.selectFromGodown(row.localId, g),
@@ -276,8 +287,16 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                                   vm.selectToGodown(row.localId, g),
                               onSelectProduct: (p) =>
                                   vm.selectProduct(row.localId, p),
+                              onPackLooseChanged: ({int? packs, int? looseQty}) =>
+                                  vm.updateRowPackLoose(
+                                    row.localId,
+                                    packs: packs,
+                                    looseQty: looseQty,
+                                  ),
                               onQtyChanged: (qty) =>
                                   vm.updateRowQty(row.localId, qty),
+                              onTransferAll: () =>
+                                  vm.transferAllForRow(row.localId),
                               onRemove: () => vm.removeRow(row.localId),
                             ),
                           );
@@ -285,7 +304,7 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                         OutlinedButton.icon(
                           onPressed: vm.addRow,
                           icon: const Icon(Icons.add_circle_outline),
-                          label: const Text('+ Add Another Transfer Line'),
+                          label: const Text('Add Transfer Line'),
                         ),
                       ],
                     ),
@@ -397,11 +416,14 @@ class _TransferLineCard extends StatefulWidget {
     required this.row,
     required this.availableQty,
     required this.products,
+    required this.stockQtyLookup,
     required this.godowns,
     required this.onSelectFromGodown,
     required this.onSelectToGodown,
     required this.onSelectProduct,
+    required this.onPackLooseChanged,
     required this.onQtyChanged,
+    required this.onTransferAll,
     required this.onRemove,
     super.key,
   });
@@ -410,11 +432,14 @@ class _TransferLineCard extends StatefulWidget {
   final TransferLineDraft row;
   final int availableQty;
   final List<Product> products;
+  final int? Function(Product product) stockQtyLookup;
   final List<Godown> godowns;
   final ValueChanged<Godown> onSelectFromGodown;
   final ValueChanged<Godown> onSelectToGodown;
   final ValueChanged<Product> onSelectProduct;
+  final void Function({int? packs, int? looseQty}) onPackLooseChanged;
   final ValueChanged<int> onQtyChanged;
+  final VoidCallback onTransferAll;
   final VoidCallback onRemove;
 
   @override
@@ -422,21 +447,39 @@ class _TransferLineCard extends StatefulWidget {
 }
 
 class _TransferLineCardState extends State<_TransferLineCard> {
+  late final TextEditingController _packsCtrl;
+  late final TextEditingController _looseCtrl;
   late final TextEditingController _qtyCtrl;
 
   @override
   void initState() {
     super.initState();
+    _packsCtrl = TextEditingController(text: '${widget.row.packs}');
+    _looseCtrl = TextEditingController(
+      text: widget.row.looseQty > 0 ? '${widget.row.looseQty}' : '',
+    );
     _qtyCtrl = TextEditingController(text: '${widget.row.qty}');
   }
 
   @override
   void didUpdateWidget(covariant _TransferLineCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final parsed = int.tryParse(_qtyCtrl.text.trim()) ?? 0;
-    if (parsed != widget.row.qty) {
-      final next = '${widget.row.qty}';
-      _qtyCtrl.value = TextEditingValue(
+    _syncInt(_packsCtrl, widget.row.packs);
+    _syncInt(_looseCtrl, widget.row.looseQty, emptyWhenZero: true);
+    _syncInt(_qtyCtrl, widget.row.qty);
+  }
+
+  void _syncInt(
+    TextEditingController ctrl,
+    int value, {
+    bool emptyWhenZero = false,
+  }) {
+    final text = ctrl.text.trim();
+    if (text.isEmpty && value == 0) return;
+    final parsed = int.tryParse(text);
+    if (parsed != value) {
+      final next = (value == 0 && emptyWhenZero) ? '' : '$value';
+      ctrl.value = TextEditingValue(
         text: next,
         selection: TextSelection.collapsed(offset: next.length),
       );
@@ -445,6 +488,8 @@ class _TransferLineCardState extends State<_TransferLineCard> {
 
   @override
   void dispose() {
+    _packsCtrl.dispose();
+    _looseCtrl.dispose();
     _qtyCtrl.dispose();
     super.dispose();
   }
@@ -456,17 +501,24 @@ class _TransferLineCardState extends State<_TransferLineCard> {
         row.fromGodownId != null && row.productName.trim().isNotEmpty;
     final insufficient = hasSourceAndProduct && row.qty > widget.availableQty;
 
-    final productOptions = widget.products
-        .map(
-          (p) => SearchablePickerOption<Product>(
-            value: p,
-            label: p.name,
-            subtitle: '${p.code} • ${p.type}',
-            badge: p.code,
-            badgeColor: ErpTheme.godownTeal,
-          ),
-        )
-        .toList();
+    final productOptions = widget.products.map((p) {
+      final godownQty = widget.stockQtyLookup(p);
+      final stockSummary = godownQty != null
+          ? p.formatPackBreakdown(godownQty)
+          : null;
+      return SearchablePickerOption<Product>(
+        value: p,
+        label: p.name,
+        subtitle: [
+          p.code,
+          p.type,
+          if (p.isBundledRm) '${p.unitQty} ${p.effectiveBaseUnit}/${p.effectivePackUnit}',
+          if (stockSummary != null) 'In Stock: $stockSummary',
+        ].join(' • '),
+        badge: stockSummary ?? p.code,
+        badgeColor: ErpTheme.godownTeal,
+      );
+    }).toList();
 
     final selectedProduct = widget.products.cast<Product?>().firstWhere(
       (p) => p?.id == row.productId || p?.name == row.productName,
@@ -485,30 +537,67 @@ class _TransferLineCardState extends State<_TransferLineCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               ErpBadge(
                 label: 'Line #${widget.index + 1}',
                 backgroundColor: ErpTheme.purchasesOrangeSoft,
                 foregroundColor: ErpTheme.purchasesOrangeDark,
               ),
-              const Spacer(),
-              Text(
-                'Value: ${formatInr(row.value)}',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: ErpTheme.slate900,
+              if (hasSourceAndProduct)
+                ErpBadge(
+                  label: 'Avail: ${row.formatBreakdown(widget.availableQty)}',
+                  backgroundColor: ErpTheme.godownTealSoft,
+                  foregroundColor: ErpTheme.godownTealDark,
                 ),
-              ),
-              const SizedBox(width: 8),
-              IconButton(
-                tooltip: 'Remove Row',
-                onPressed: widget.onRemove,
-                icon: const Icon(
-                  Icons.delete_outline_rounded,
-                  color: ErpTheme.dangerRose,
+              if (hasSourceAndProduct &&
+                  widget.availableQty > 0 &&
+                  row.qty != widget.availableQty)
+                OutlinedButton(
+                  onPressed: widget.onTransferAll,
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                  ),
+                  child: Text(
+                    'Transfer All (${widget.availableQty})',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      'Value: ${formatInr(row.value)}',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: ErpTheme.slate900,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: 'Remove Row',
+                    onPressed: widget.onRemove,
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: ErpTheme.dangerRose,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -519,6 +608,7 @@ class _TransferLineCardState extends State<_TransferLineCard> {
             children: [
               DropdownButtonFormField<int?>(
                 key: ValueKey('from-${row.localId}-${row.fromGodownId}'),
+                isExpanded: true,
                 initialValue: row.fromGodownId,
                 decoration: const InputDecoration(
                   labelText: 'From Godown *',
@@ -527,12 +617,15 @@ class _TransferLineCardState extends State<_TransferLineCard> {
                 items: [
                   const DropdownMenuItem<int?>(
                     value: null,
-                    child: Text('Select Source'),
+                    child: Text(
+                      'Select Source',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   ...widget.godowns.map(
                     (g) => DropdownMenuItem<int?>(
                       value: g.id,
-                      child: Text(g.name),
+                      child: Text(g.name, overflow: TextOverflow.ellipsis),
                     ),
                   ),
                 ],
@@ -544,6 +637,7 @@ class _TransferLineCardState extends State<_TransferLineCard> {
               ),
               DropdownButtonFormField<int?>(
                 key: ValueKey('to-${row.localId}-${row.toGodownId}'),
+                isExpanded: true,
                 initialValue: row.toGodownId,
                 decoration: const InputDecoration(
                   labelText: 'To Godown *',
@@ -552,12 +646,15 @@ class _TransferLineCardState extends State<_TransferLineCard> {
                 items: [
                   const DropdownMenuItem<int?>(
                     value: null,
-                    child: Text('Select Destination'),
+                    child: Text(
+                      'Select Destination',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   ...widget.godowns.map(
                     (g) => DropdownMenuItem<int?>(
                       value: g.id,
-                      child: Text(g.name),
+                      child: Text(g.name, overflow: TextOverflow.ellipsis),
                     ),
                   ),
                 ],
@@ -568,29 +665,72 @@ class _TransferLineCardState extends State<_TransferLineCard> {
                 },
               ),
               SearchablePickerField<Product>(
-                label: 'Product *',
+                label: row.fromGodownId != null
+                    ? 'In-Stock Product *'
+                    : 'Product *',
                 displayText: row.productName,
                 value: selectedProduct,
-                hintText: 'Select product',
+                hintText: row.fromGodownId != null && widget.products.isEmpty
+                    ? 'No stock in source godown'
+                    : 'Select product',
                 prefixIcon: Icons.inventory_2_outlined,
                 options: productOptions,
                 onSelected: widget.onSelectProduct,
               ),
-              TextField(
-                controller: _qtyCtrl,
-                keyboardType: TextInputType.number,
-                onChanged: (val) =>
-                    widget.onQtyChanged(int.tryParse(val.trim()) ?? 0),
-                decoration: InputDecoration(
-                  labelText: 'Qty *',
-                  errorText: insufficient
-                      ? 'Available: ${widget.availableQty}'
-                      : null,
-                  helperText: hasSourceAndProduct && !insufficient
-                      ? 'Stock Available: ${widget.availableQty}'
-                      : null,
+              if (row.isBundledRm) ...[
+                TextField(
+                  controller: _packsCtrl,
+                  keyboardType: TextInputType.number,
+                  onChanged: (val) => widget.onPackLooseChanged(
+                    packs: int.tryParse(val.trim()) ?? 0,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: '${row.packUnit} (×${row.qtyPerPack})',
+                    suffixText: row.packUnit,
+                  ),
                 ),
-              ),
+                TextField(
+                  controller: _looseCtrl,
+                  keyboardType: TextInputType.number,
+                  onChanged: (val) => widget.onPackLooseChanged(
+                    looseQty: int.tryParse(val.trim()) ?? 0,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: '+ Loose (${row.baseUnit})',
+                    hintText: '0',
+                    suffixText: row.baseUnit,
+                  ),
+                ),
+                TextField(
+                  controller: _qtyCtrl,
+                  keyboardType: TextInputType.number,
+                  onChanged: (val) =>
+                      widget.onQtyChanged(int.tryParse(val.trim()) ?? 0),
+                  decoration: InputDecoration(
+                    labelText: '= Transfer Qty (${row.baseUnit}) *',
+                    suffixText: row.baseUnit,
+                    errorText: insufficient
+                        ? 'Avail: ${widget.availableQty} ${row.baseUnit}'
+                        : null,
+                  ),
+                ),
+              ] else
+                TextField(
+                  controller: _qtyCtrl,
+                  keyboardType: TextInputType.number,
+                  onChanged: (val) =>
+                      widget.onQtyChanged(int.tryParse(val.trim()) ?? 0),
+                  decoration: InputDecoration(
+                    labelText: 'Transfer Qty (${row.baseUnit}) *',
+                    suffixText: row.baseUnit,
+                    errorText: insufficient
+                        ? 'Available: ${widget.availableQty} ${row.baseUnit}'
+                        : null,
+                    helperText: hasSourceAndProduct && !insufficient
+                        ? 'Stock Available: ${widget.availableQty} ${row.baseUnit}'
+                        : null,
+                  ),
+                ),
               InputDecorator(
                 decoration: const InputDecoration(labelText: 'Avg Rate'),
                 child: Text(
@@ -603,6 +743,19 @@ class _TransferLineCardState extends State<_TransferLineCard> {
               ),
             ],
           ),
+          if (hasSourceAndProduct && row.qty > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              insufficient
+                  ? 'Requested: ${row.formatBreakdown(row.qty)} — Exceeds ${row.fromGodownName} stock (${row.formatBreakdown(widget.availableQty)})'
+                  : 'Moving: ${row.formatBreakdown(row.qty)}  •  Remaining in ${row.fromGodownName}: ${row.formatBreakdown(widget.availableQty - row.qty)}',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: insufficient ? ErpTheme.dangerRose : ErpTheme.slate700,
+              ),
+            ),
+          ],
         ],
       ),
     );

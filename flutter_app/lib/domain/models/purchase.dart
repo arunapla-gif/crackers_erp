@@ -37,6 +37,31 @@ class PurchaseItemEntry {
   final double taxAmt;
   final double netAmount;
 
+  String formatQtyWithBreakdown({int? unitQty}) {
+    final bUnit = (pricingUnit != null && pricingUnit!.trim().isNotEmpty)
+        ? pricingUnit!.trim()
+        : 'Pcs';
+    final pUnit = (packUnit != null && packUnit!.trim().isNotEmpty)
+        ? packUnit!.trim()
+        : 'Pack';
+    if (unitQty != null && unitQty > 1 && qty > 0) {
+      final usedPacks = (packs >= 0 && packs * unitQty <= qty)
+          ? packs
+          : (qty ~/ unitQty);
+      final loose = qty - (usedPacks * unitQty);
+      final String breakdown;
+      if (usedPacks > 0 && loose > 0) {
+        breakdown = '$usedPacks $pUnit + $loose Loose';
+      } else if (usedPacks > 0) {
+        breakdown = '$usedPacks $pUnit';
+      } else {
+        breakdown = '$loose Loose';
+      }
+      return '$qty $bUnit ($breakdown)';
+    }
+    return '$qty $bUnit';
+  }
+
   PurchaseItemEntry copyWith({
     int? id,
     int? godownId,

@@ -228,7 +228,7 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
                       ),
                     ),
                     Text(
-                      '${item.qty} ${item.pricingUnit ?? ''} • ${formatInr(item.netAmount > 0 ? item.netAmount : item.amount)}',
+                      '${vm.formatPurchaseItemQty(item)} • ${formatInr(item.netAmount > 0 ? item.netAmount : item.amount)}',
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -335,7 +335,7 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
                       ),
                     ),
                     Text(
-                      '${item.qty} Qty • ${formatInr(item.value)}',
+                      '${vm.formatTransferItemQty(item)} • ${formatInr(item.value)}',
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,

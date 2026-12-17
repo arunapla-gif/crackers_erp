@@ -42,6 +42,37 @@ class Product {
   bool get isEp => type.toUpperCase() == 'EP';
   bool get isWip => type.toUpperCase() == 'WIP';
   bool get isRm => type.toUpperCase() == 'RM';
+  bool get isBundledRm => isRm && unitQty > 1;
+
+  String get effectivePackUnit =>
+      (packUnit != null && packUnit!.trim().isNotEmpty)
+          ? packUnit!.trim()
+          : 'Pack';
+
+  String get effectiveBaseUnit =>
+      unit.trim().isNotEmpty ? unit.trim() : (isRm ? 'Pcs' : 'Case');
+
+  String formatPackBreakdown(int totalQty, {bool includeTotal = true}) {
+    final baseUnit = effectiveBaseUnit;
+    if (!isBundledRm) {
+      return '$totalQty $baseUnit';
+    }
+    if (totalQty <= 0) {
+      return '0 $baseUnit';
+    }
+    final bundles = totalQty ~/ unitQty;
+    final loose = totalQty % unitQty;
+    final pUnit = effectivePackUnit;
+    final String breakdown;
+    if (bundles > 0 && loose > 0) {
+      breakdown = '$bundles $pUnit + $loose Loose';
+    } else if (bundles > 0) {
+      breakdown = '$bundles $pUnit';
+    } else {
+      breakdown = '$loose Loose';
+    }
+    return includeTotal ? '$totalQty $baseUnit ($breakdown)' : breakdown;
+  }
 
   String get displaySubCategory =>
       (subCategory == null || subCategory!.trim().isEmpty)

@@ -2,20 +2,27 @@ import 'package:flutter/foundation.dart';
 
 import 'package:crackers_erp/data/models/api_exceptions.dart';
 import 'package:crackers_erp/data/repositories/inventory_repository.dart';
+import 'package:crackers_erp/data/repositories/master_repository.dart';
+import 'package:crackers_erp/domain/models/product.dart';
 import 'package:crackers_erp/domain/models/purchase.dart';
 
 enum InventoryHistoryTab { purchases, transfers }
 
 class InventoryHistoryViewModel extends ChangeNotifier {
-  InventoryHistoryViewModel({required InventoryRepository inventoryRepository})
-    : _inventoryRepository = inventoryRepository;
+  InventoryHistoryViewModel({
+    required InventoryRepository inventoryRepository,
+    MasterRepository? masterRepository,
+  }) : _inventoryRepository = inventoryRepository,
+       _masterRepository = masterRepository;
 
   final InventoryRepository _inventoryRepository;
+  final MasterRepository? _masterRepository;
 
   InventoryHistoryTab _activeTab = InventoryHistoryTab.purchases;
   String _searchQuery = '';
   List<PurchaseRecord> _purchases = const [];
   List<StockTransferRecord> _transfers = const [];
+  List<Product> _products = const [];
 
   bool _isLoading = false;
   String? _errorMessage;
@@ -25,8 +32,33 @@ class InventoryHistoryViewModel extends ChangeNotifier {
   String get searchQuery => _searchQuery;
   List<PurchaseRecord> get purchases => _purchases;
   List<StockTransferRecord> get transfers => _transfers;
+  List<Product> get products => _products;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+
+  Product? findProduct({int? productId, required String productName}) {
+    final lowerName = productName.trim().toLowerCase();
+    for (final p in _products) {
+      if ((productId != null && p.id == productId) ||
+          p.name.trim().toLowerCase() == lowerName) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  String formatPurchaseItemQty(PurchaseItemEntry item) {
+    final prod = findProduct(productId: item.productId, productName: item.product);
+    return item.formatQtyWithBreakdown(unitQty: prod?.unitQty);
+  }
+
+  String formatTransferItemQty(StockTransferItemRecord item) {
+    final prod = findProduct(productId: item.productId, productName: item.product);
+    if (prod != null) {
+      return prod.formatPackBreakdown(item.qty);
+    }
+    return '${item.qty} Qty';
+  }
 
   List<PurchaseRecord> get filteredPurchases {
     final q = _searchQuery.trim().toLowerCase();
@@ -54,12 +86,17 @@ class InventoryHistoryViewModel extends ChangeNotifier {
     _safeNotify();
 
     try {
-      final results = await Future.wait<dynamic>([
+      final futures = <Future<dynamic>>[
         _inventoryRepository.fetchPurchaseHistory(),
         _inventoryRepository.fetchTransferHistory(),
-      ]);
+        if (_masterRepository != null) _masterRepository.fetchProducts(),
+      ];
+      final results = await Future.wait<dynamic>(futures);
       _purchases = results[0] as List<PurchaseRecord>;
       _transfers = results[1] as List<StockTransferRecord>;
+      if (results.length > 2) {
+        _products = results[2] as List<Product>;
+      }
     } on ApiException catch (e) {
       _errorMessage = e.message;
     } catch (_) {
@@ -87,6 +124,7 @@ class InventoryHistoryViewModel extends ChangeNotifier {
     _searchQuery = '';
     _purchases = const [];
     _transfers = const [];
+    _products = const [];
     _isLoading = false;
     _errorMessage = null;
     _safeNotify();

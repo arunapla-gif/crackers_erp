@@ -4,6 +4,7 @@ import 'package:crackers_erp/data/models/api_exceptions.dart';
 import 'package:crackers_erp/data/repositories/inventory_repository.dart';
 import 'package:crackers_erp/data/repositories/master_repository.dart';
 import 'package:crackers_erp/domain/models/godown.dart';
+import 'package:crackers_erp/domain/models/product.dart';
 import 'package:crackers_erp/domain/models/purchase.dart';
 
 class StockViewModel extends ChangeNotifier {
@@ -18,6 +19,7 @@ class StockViewModel extends ChangeNotifier {
 
   List<StockLedgerEntry> _entries = const [];
   List<Godown> _godowns = const [];
+  List<Product> _products = const [];
   int? _selectedGodownId;
   String _searchQuery = '';
 
@@ -27,10 +29,22 @@ class StockViewModel extends ChangeNotifier {
 
   List<StockLedgerEntry> get entries => _entries;
   List<Godown> get godowns => _godowns;
+  List<Product> get products => _products;
   int? get selectedGodownId => _selectedGodownId;
   String get searchQuery => _searchQuery;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+
+  Product? productForEntry(StockLedgerEntry entry) {
+    final lowerName = entry.product.trim().toLowerCase();
+    for (final p in _products) {
+      if ((entry.productId != null && p.id == entry.productId) ||
+          p.name.trim().toLowerCase() == lowerName) {
+        return p;
+      }
+    }
+    return null;
+  }
 
   List<StockLedgerEntry> get filteredEntries {
     final q = _searchQuery.trim().toLowerCase();
@@ -59,9 +73,11 @@ class StockViewModel extends ChangeNotifier {
       final results = await Future.wait<dynamic>([
         _inventoryRepository.fetchStockLedger(),
         _masterRepository.fetchGodowns(),
+        _masterRepository.fetchProducts(),
       ]);
       _entries = results[0] as List<StockLedgerEntry>;
       _godowns = results[1] as List<Godown>;
+      _products = results[2] as List<Product>;
     } on ApiException catch (e) {
       _errorMessage = e.message;
     } catch (_) {
@@ -85,6 +101,7 @@ class StockViewModel extends ChangeNotifier {
   void reset() {
     _entries = const [];
     _godowns = const [];
+    _products = const [];
     _selectedGodownId = null;
     _searchQuery = '';
     _isLoading = false;

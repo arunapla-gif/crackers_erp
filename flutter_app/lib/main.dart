@@ -154,6 +154,7 @@ Future<void> main() async {
   );
   final inventoryHistoryViewModel = InventoryHistoryViewModel(
     inventoryRepository: inventoryRepository,
+    masterRepository: masterRepository,
   );
   final payrollViewModel = PayrollViewModel(
     employeeRepository: employeeRepository,
