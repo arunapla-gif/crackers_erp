@@ -117,8 +117,9 @@ model Vehicle {
   drivers     Json            @default("[]")
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
-  transfers   StockTransfer[]
-  inwardTrips InwardTrip[]
+  transfers       StockTransfer[]
+  inwardTrips     InwardTrip[]
+  factoryExpenses FactoryExpense[]
 
   @@schema("crackers")
 }
@@ -263,6 +264,31 @@ model InwardTripAllocation {
   createdAt      DateTime   @default(now())
 
   @@index([tripId])
+  @@schema("crackers")
+}
+
+model FactoryExpense {
+  id           Int      @id @default(autoincrement())
+  number       String   @unique
+  date         DateTime
+  category     String
+  amount       Decimal  @db.Decimal(12, 2)
+  paymentMode  String   @default("Cash")
+  paidTo       String?
+  vehicleId    Int?
+  vehicle      Vehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  vehicleLabel String?
+  driverName   String?
+  litres       Decimal? @db.Decimal(10, 2)
+  odometerKm   Int?
+  tripPurpose  String?
+  notes        String?
+  createdBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([date])
+  @@index([category])
   @@schema("crackers")
 }
 

@@ -246,6 +246,13 @@ ErpRouteMeta resolveRouteMeta(
       section: ErpSection.hr,
     );
   }
+  if (location.startsWith('/expenses')) {
+    return const ErpRouteMeta(
+      title: 'Factory Expenses',
+      badge: 'EXPENSES',
+      section: ErpSection.admin,
+    );
+  }
   if (location.startsWith('/employees')) {
     return const ErpRouteMeta(
       title: 'Employee Master',
@@ -953,6 +960,14 @@ class _ErpAdminStaffShell extends StatelessWidget {
         title: 'E-Way Bill Fetcher',
         subtitle: 'Gov portal sync',
         icon: Icons.public_outlined,
+      ),
+    if (user.canView('reports') || user.canView('payroll'))
+      const ErpNavMenuItem(
+        id: 'expenses',
+        path: '/expenses',
+        title: 'Factory Expenses',
+        subtitle: 'Diesel, officer, EB & P&L',
+        icon: Icons.account_balance_wallet_outlined,
       ),
     if (user.canView('reports'))
       const ErpNavMenuItem(

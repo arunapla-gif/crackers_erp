@@ -7,9 +7,11 @@ import 'package:crackers_erp/data/repositories/master_repository.dart';
 import 'package:crackers_erp/data/repositories/payroll_repository.dart';
 import 'package:crackers_erp/domain/models/supplier.dart';
 import 'package:crackers_erp/ui/features/hr/view_models/payroll_view_model.dart';
+import 'package:crackers_erp/ui/features/inventory/view_models/factory_expenses_view_model.dart';
 import 'package:crackers_erp/ui/features/inventory/view_models/inventory_history_view_model.dart';
 import 'package:crackers_erp/ui/features/inventory/view_models/purchase_view_model.dart';
 import 'package:crackers_erp/ui/features/inventory/view_models/transfer_view_model.dart';
+import 'package:crackers_erp/ui/features/inventory/views/factory_expenses_screen.dart';
 import 'package:crackers_erp/ui/features/inventory/views/purchase_entry_screen.dart';
 import 'package:crackers_erp/ui/features/inventory/views/stock_transfer_screen.dart';
 
@@ -558,6 +560,47 @@ void main() {
       expect(find.textContaining('Avail: 518 Pcs (10 Bundle + 18 Loose)'), findsOneWidget);
       expect(find.textContaining('Transfer All (518)'), findsOneWidget);
       expect(find.textContaining('Remaining in'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('FactoryExpensesViewModel & Screen records Vehicle & Diesel, computes Overhead/Case, and renders cleanly at 390x844', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final api = FakeApiClient();
+      final expVm = FactoryExpensesViewModel(
+        inventoryRepository: InventoryRepository(apiClient: api),
+        masterRepository: MasterRepository(apiClient: api),
+      );
+      addTearDown(expVm.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(home: FactoryExpensesScreen(viewModel: expVm)),
+      );
+      await tester.pumpAndSettle();
+
+      expVm.selectVehicle(expVm.vehicles.first);
+      expVm.setAmount(1800);
+      expVm.setLitres('20');
+      expVm.setOdometerKm('48210');
+      expVm.setNotes('Worker pickup diesel');
+      expect(await expVm.saveExpense(), isTrue);
+      await tester.pumpAndSettle();
+
+      expect(expVm.expenses.length, equals(1));
+      expect(expVm.expenses.first.number, equals('EXP-0001'));
+      expect(expVm.summary.totalIndirectExpenses, closeTo(1800.0, 0.01));
+      expect(expVm.summary.overheadPerCase, closeTo(298.0, 0.01));
+      await tester.scrollUntilVisible(
+        find.text('EXP-0001'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('EXP-0001'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

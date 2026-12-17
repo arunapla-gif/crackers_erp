@@ -184,6 +184,7 @@ class FakeApiClient implements ApiClient {
   List<Map<String, dynamic>> stockLedgerData;
   List<Map<String, dynamic>> transfersData;
   List<Map<String, dynamic>> inwardTripsData = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> factoryExpensesData = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> payrollsData;
   List<Map<String, dynamic>> usersData;
   final Map<int, List<Map<String, dynamic>>> customerPricesData = {};
@@ -1246,6 +1247,73 @@ class FakeApiClient implements ApiClient {
         };
       }
     }
+  }
+
+  @override
+  Future<Map<String, dynamic>> getFactoryExpenses({
+    String? month,
+    String? category,
+  }) async {
+    final filtered = factoryExpensesData.where((e) {
+      if (category != null &&
+          category.isNotEmpty &&
+          category != 'All' &&
+          e['category'] != category) {
+        return false;
+      }
+      return true;
+    }).toList();
+    final totalIndirect = factoryExpensesData.fold<double>(
+      0.0,
+      (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0.0),
+    );
+    return {
+      'month': month ?? '2026-12',
+      'expenses': filtered,
+      'summary': {
+        'purchasesTotal': 0.0,
+        'inwardTripFreight': 0.0,
+        'transferFreight': 0.0,
+        'payrollContractual': 0.0,
+        'payrollMonthly': 28000.0,
+        'totalIndirectExpenses': totalIndirect,
+        'indirectExpensesByCategory': <String, double>{},
+        'totalOverheads': 28000.0 + totalIndirect,
+        'casesPacked': 100,
+        'overheadPerCase': (28000.0 + totalIndirect) / 100.0,
+        'totalSales': 100000.0,
+        'totalCost': 28000.0 + totalIndirect,
+        'netMargin': 100000.0 - (28000.0 + totalIndirect),
+      },
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> saveFactoryExpense(
+    Map<String, dynamic> payload,
+  ) async {
+    final id = payload['id'] is int ? payload['id'] as int : 0;
+    if (id > 0) {
+      final idx = factoryExpensesData.indexWhere((e) => e['id'] == id);
+      if (idx != -1) {
+        final updated = {...factoryExpensesData[idx], ...payload};
+        factoryExpensesData[idx] = updated;
+        return updated;
+      }
+    }
+    final newId = factoryExpensesData.length + 1;
+    final created = {
+      'id': newId,
+      'number': 'EXP-${newId.toString().padLeft(4, '0')}',
+      ...payload,
+    };
+    factoryExpensesData.insert(0, created);
+    return created;
+  }
+
+  @override
+  Future<void> deleteFactoryExpense(int id) async {
+    factoryExpensesData.removeWhere((e) => e['id'] == id);
   }
 
   @override

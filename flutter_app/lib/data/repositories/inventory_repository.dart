@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../domain/models/factory_expense.dart';
 import '../../domain/models/purchase.dart';
 import '../services/api_client.dart';
 
@@ -81,6 +82,28 @@ class InventoryRepository {
 
   Future<void> reverseInwardTrip(int id) {
     return _apiClient.reverseInwardTrip(id);
+  }
+
+  Future<FactoryExpensesOverview> fetchFactoryExpenses({
+    String? month,
+    String? category,
+  }) async {
+    final raw = await _apiClient.getFactoryExpenses(
+      month: month,
+      category: category,
+    );
+    return FactoryExpensesOverview.fromJson(raw);
+  }
+
+  Future<FactoryExpenseRecord> saveFactoryExpense(
+    Map<String, dynamic> payload,
+  ) async {
+    final raw = await _apiClient.saveFactoryExpense(payload);
+    return FactoryExpenseRecord.fromJson(raw);
+  }
+
+  Future<void> deleteFactoryExpense(int id) {
+    return _apiClient.deleteFactoryExpense(id);
   }
 }
 

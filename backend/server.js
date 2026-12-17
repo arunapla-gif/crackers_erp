@@ -1498,253 +1498,6 @@ app.post('/api/purchases', async (req, res) => {
   }
 });
 
-// Inward Trip Routes (Combined Vehicle Rent & Unloading -> Landed Cost)
-app.get('/api/inward-trips', async (req, res) => {
-  try {
-    const allowed =
-      (await canAccessModule(req, 'purchase', 'view')) ||
-      (await canAccessModule(req, 'reports', 'view'));
-    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
-
-    const trips = await prisma.inwardTrip.findMany({
-      orderBy: [{ date: 'desc' }, { id: 'desc' }],
-      include: {
-        vehicle: true,
-        purchases: {
-          select: { id: true, number: true, supplier: true, billNo: true, date: true, value: true }
-        },
-        allocations: true
-      }
-    });
-    res.json(trips);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/inward-trips', async (req, res) => {
-  const { date, vehicleId, vehicleLabel, driverName, vehicleRent, unloadingCharge, remarks, purchaseIds } = req.body || {};
-  try {
-    const allowed = await canAccessModule(req, 'purchase', 'add');
-    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
-
-    const rent = Math.max(0, Number(parseFloat(vehicleRent || 0).toFixed(2)) || 0);
-    const unload = Math.max(0, Number(parseFloat(unloadingCharge || 0).toFixed(2)) || 0);
-    const totalCharge = Number((rent + unload).toFixed(2));
-    if (totalCharge <= 0) {
-      return res.status(400).json({ error: 'Enter Vehicle Rent or Unloading Charge greater than 0.' });
-    }
-
-    const cleanPurchaseIds = Array.isArray(purchaseIds)
-      ? [...new Set(purchaseIds.map((id) => parseInt(id, 10)).filter((id) => id > 0))]
-      : [];
-
-    const result = await prisma.$transaction(async (tx) => {
-      let resolvedLabel = vehicleLabel ? String(vehicleLabel).trim() : null;
-      const parsedVehicleId = vehicleId ? parseInt(vehicleId, 10) : null;
-      if (parsedVehicleId) {
-        const veh = await tx.vehicle.findUnique({ where: { id: parsedVehicleId } });
-        if (veh && !resolvedLabel) resolvedLabel = veh.no;
-      }
-
-      const linkedPurchases = cleanPurchaseIds.length > 0
-        ? await tx.purchase.findMany({
-            where: { id: { in: cleanPurchaseIds } },
-            include: { items: true }
-          })
-        : [];
-
-      if (linkedPurchases.length !== cleanPurchaseIds.length) {
-        throw new Error('One or more selected purchases were not found.');
-      }
-      for (const p of linkedPurchases) {
-        if (p.status !== 'Active') {
-          throw new Error(`Purchase ${p.number} is Inactive and cannot be linked to an Inward Trip.`);
-        }
-        if (p.inwardTripId != null) {
-          throw new Error(`Purchase ${p.number} is already linked to another Inward Trip.`);
-        }
-      }
-
-      const placeholder = `TRIP-TMP-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-      const created = await tx.inwardTrip.create({
-        data: {
-          number: placeholder,
-          date: date ? new Date(date) : new Date(),
-          vehicleId: parsedVehicleId,
-          vehicleLabel: resolvedLabel,
-          driverName: driverName ? String(driverName).trim() : null,
-          vehicleRent: rent,
-          unloadingCharge: unload,
-          totalCharge,
-          remarks: remarks ? String(remarks).trim() : null
-        }
-      });
-      const seqNumber = `TRIP-${String(created.id).padStart(4, '0')}`;
-      const trip = await tx.inwardTrip.update({
-        where: { id: created.id },
-        data: { number: seqNumber }
-      });
-
-      const allItems = linkedPurchases.flatMap((p) =>
-        p.items.map((item) => ({
-          purchaseId: p.id,
-          item,
-          netCost: getPurchaseLineNetCost(item)
-        }))
-      );
-      const totalNetCost = allItems.reduce((sum, entry) => sum + entry.netCost, 0);
-
-      const allocationsToCreate = [];
-      if (allItems.length > 0 && totalNetCost > 0) {
-        let allocatedSoFar = 0;
-        let largestIdx = 0;
-        for (let i = 0; i < allItems.length; i++) {
-          if (allItems[i].netCost > allItems[largestIdx].netCost) largestIdx = i;
-        }
-
-        const rawShares = allItems.map((entry, idx) => {
-          if (idx === largestIdx) return 0;
-          const share = Number(((totalCharge * entry.netCost) / totalNetCost).toFixed(2));
-          allocatedSoFar = Number((allocatedSoFar + share).toFixed(2));
-          return share;
-        });
-        rawShares[largestIdx] = Math.max(0, Number((totalCharge - allocatedSoFar).toFixed(2)));
-
-        for (let i = 0; i < allItems.length; i++) {
-          const { purchaseId, item } = allItems[i];
-          const share = rawShares[i];
-          if (share <= 0) continue;
-
-          const stock = await tx.stockLedger.findUnique({
-            where: { godownId_product: { godownId: item.godownId, product: item.product } }
-          });
-          if (!stock || stock.qty <= 0) continue;
-
-          // Cap ledger addition proportionally if part of purchased qty was already moved out
-          const ratio = item.qty > 0 ? Math.min(1, stock.qty / item.qty) : 1;
-          const addedToLedger = Number((share * ratio).toFixed(2));
-          if (addedToLedger <= 0) continue;
-
-          const newValue = Number((parseFloat(stock.value) + addedToLedger).toFixed(2));
-          const newAvgRate = stock.qty > 0 ? newValue / stock.qty : Number(stock.avgRate || 0);
-          await tx.stockLedger.update({
-            where: { id: stock.id },
-            data: { value: newValue, avgRate: newAvgRate }
-          });
-
-          allocationsToCreate.push({
-            tripId: trip.id,
-            purchaseId,
-            godownId: item.godownId,
-            productId: item.productId || null,
-            product: item.product,
-            allocatedValue: addedToLedger
-          });
-        }
-      }
-
-      if (allocationsToCreate.length > 0) {
-        await tx.inwardTripAllocation.createMany({ data: allocationsToCreate });
-      }
-      if (cleanPurchaseIds.length > 0) {
-        await tx.purchase.updateMany({
-          where: { id: { in: cleanPurchaseIds } },
-          data: { inwardTripId: trip.id }
-        });
-      }
-
-      await writeAuditLog(tx, req, {
-        module: 'InwardTrip',
-        action: 'CREATE',
-        recordId: trip.id,
-        targetDate: date,
-        summary: `Recorded ${trip.number} (${resolvedLabel || 'Vehicle'}, ₹${totalCharge.toFixed(2)}) linked to ${cleanPurchaseIds.length} purchase(s)`,
-        afterData: {
-          id: trip.id,
-          number: trip.number,
-          vehicleRent: rent,
-          unloadingCharge: unload,
-          totalCharge,
-          purchaseIds: cleanPurchaseIds
-        }
-      });
-
-      return tx.inwardTrip.findUnique({
-        where: { id: trip.id },
-        include: {
-          vehicle: true,
-          purchases: {
-            select: { id: true, number: true, supplier: true, billNo: true, date: true, value: true }
-          },
-          allocations: true
-        }
-      });
-    });
-
-    res.json(result);
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
-
-app.delete('/api/inward-trips/:id', async (req, res) => {
-  try {
-    const allowed =
-      (await canAccessModule(req, 'purchase', 'delete')) ||
-      (await canAccessModule(req, 'purchase', 'edit'));
-    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
-
-    const tripId = parseInt(req.params.id, 10);
-    await prisma.$transaction(async (tx) => {
-      const trip = await tx.inwardTrip.findUnique({
-        where: { id: tripId },
-        include: { allocations: true, purchases: { select: { id: true, number: true } } }
-      });
-      if (!trip) throw new Error('Inward Trip not found.');
-
-      for (const alloc of trip.allocations) {
-        const stock = await tx.stockLedger.findUnique({
-          where: { godownId_product: { godownId: alloc.godownId, product: alloc.product } }
-        });
-        if (stock) {
-          const newValue = Math.max(0, Number((parseFloat(stock.value) - parseFloat(alloc.allocatedValue)).toFixed(2)));
-          const newAvgRate = stock.qty > 0 ? newValue / stock.qty : 0;
-          await tx.stockLedger.update({
-            where: { id: stock.id },
-            data: { value: newValue, avgRate: newAvgRate }
-          });
-        }
-      }
-
-      await tx.purchase.updateMany({
-        where: { inwardTripId: tripId },
-        data: { inwardTripId: null }
-      });
-      await tx.inwardTrip.delete({ where: { id: tripId } });
-
-      await writeAuditLog(tx, req, {
-        module: 'InwardTrip',
-        action: 'DELETE',
-        recordId: trip.id,
-        targetDate: trip.date,
-        summary: `Reversed ${trip.number} (₹${Number(trip.totalCharge || 0).toFixed(2)} removed from Stock Ledger)`,
-        beforeData: {
-          id: trip.id,
-          number: trip.number,
-          totalCharge: Number(trip.totalCharge || 0),
-          purchaseNumbers: trip.purchases.map((p) => p.number)
-        }
-      });
-    });
-
-    res.json({ ok: true });
-  } catch (err) {
-    const code = err.message === 'Inward Trip not found.' ? 404 : 400;
-    res.status(code).json({ error: err.message });
-  }
-});
-
 app.post('/api/purchases/:id/status', async (req, res) => {
   try {
     const allowed = await canAccessModule(req, 'purchase', 'edit');
@@ -2077,6 +1830,280 @@ app.delete('/api/inward-trips/:id', async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     const code = err.message === 'Inward Trip not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
+  }
+});
+
+// Factory Expenses & Monthly Overall P&L Routes
+app.get('/api/expenses', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const allowed =
+      (await canAccessModule(req, 'reports', 'view')) ||
+      (await canAccessModule(req, 'payroll', 'view'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const now = new Date();
+    const rawMonth = String(req.query.month || '').trim();
+    const match = /^(\d{4})-(\d{2})$/.exec(rawMonth);
+    const year = match ? parseInt(match[1], 10) : now.getUTCFullYear();
+    const monthIdx = match ? parseInt(match[2], 10) - 1 : now.getUTCMonth();
+    const monthStart = new Date(Date.UTC(year, monthIdx, 1, 0, 0, 0));
+    const monthEnd = new Date(Date.UTC(year, monthIdx + 1, 1, 0, 0, 0));
+    const monthKey = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+
+    const categoryFilter = String(req.query.category || '').trim();
+
+    const [
+      expenses,
+      allMonthExpenses,
+      purchasesAgg,
+      inwardTripAgg,
+      transfersAgg,
+      payrolls,
+      invoicesAgg,
+      packingAgg
+    ] = await Promise.all([
+      prisma.factoryExpense.findMany({
+        where: {
+          date: { gte: monthStart, lt: monthEnd },
+          ...(categoryFilter && categoryFilter !== 'All' ? { category: categoryFilter } : {})
+        },
+        include: { vehicle: true },
+        orderBy: [{ date: 'desc' }, { id: 'desc' }]
+      }),
+      prisma.factoryExpense.findMany({
+        where: { date: { gte: monthStart, lt: monthEnd } }
+      }),
+      prisma.purchase.aggregate({
+        where: { status: 'Active', date: { gte: monthStart, lt: monthEnd } },
+        _sum: { value: true }
+      }),
+      prisma.inwardTrip.aggregate({
+        where: { date: { gte: monthStart, lt: monthEnd } },
+        _sum: { totalCharge: true }
+      }),
+      prisma.stockTransfer.aggregate({
+        where: { date: { gte: monthStart, lt: monthEnd } },
+        _sum: { freightCharge: true, unloadingCharge: true }
+      }),
+      prisma.payroll.findMany({
+        where: { payoutDate: { gte: monthStart, lt: monthEnd } },
+        include: { employee: { select: { paymentType: true } } }
+      }),
+      prisma.invoice.aggregate({
+        where: { date: { gte: monthStart, lt: monthEnd } },
+        _sum: { grand_total: true }
+      }),
+      prisma.packingEntry.aggregate({
+        where: {
+          entryType: 'MASTER_CARTON',
+          date: { gte: monthStart, lt: monthEnd }
+        },
+        _sum: { masterCartonsSealed: true }
+      })
+    ]);
+
+    const byCategory = {};
+    let totalIndirectExpenses = 0;
+    for (const exp of allMonthExpenses) {
+      const amt = Number(exp.amount || 0);
+      totalIndirectExpenses += amt;
+      byCategory[exp.category] = Number(((byCategory[exp.category] || 0) + amt).toFixed(2));
+    }
+    totalIndirectExpenses = Number(totalIndirectExpenses.toFixed(2));
+
+    let payrollContractual = 0;
+    let payrollMonthly = 0;
+    for (const pay of payrolls) {
+      const net = Number(pay.netSalary || 0);
+      if (String(pay.employee?.paymentType || '').toLowerCase() === 'monthly') {
+        payrollMonthly += net;
+      } else {
+        payrollContractual += net;
+      }
+    }
+    payrollContractual = Number(payrollContractual.toFixed(2));
+    payrollMonthly = Number(payrollMonthly.toFixed(2));
+
+    const purchasesTotal = Number(purchasesAgg._sum.value || 0);
+    const inwardTripFreight = Number(inwardTripAgg._sum.totalCharge || 0);
+    const transferFreight = Number(
+      (Number(transfersAgg._sum.freightCharge || 0) + Number(transfersAgg._sum.unloadingCharge || 0)).toFixed(2)
+    );
+    const totalSales = Number(invoicesAgg._sum.grand_total || 0);
+    const casesPacked = Number(packingAgg._sum.masterCartonsSealed || 0);
+
+    const totalCost = Number(
+      (purchasesTotal + inwardTripFreight + transferFreight + payrollContractual + payrollMonthly + totalIndirectExpenses).toFixed(2)
+    );
+    const totalOverheads = Number((payrollMonthly + totalIndirectExpenses).toFixed(2));
+    const overheadPerCase = casesPacked > 0 ? Number((totalOverheads / casesPacked).toFixed(2)) : 0;
+    const netMargin = Number((totalSales - totalCost).toFixed(2));
+
+    res.json({
+      month: monthKey,
+      expenses,
+      summary: {
+        purchasesTotal,
+        inwardTripFreight,
+        transferFreight,
+        payrollContractual,
+        payrollMonthly,
+        totalIndirectExpenses,
+        indirectExpensesByCategory: byCategory,
+        totalOverheads,
+        casesPacked,
+        overheadPerCase,
+        totalSales,
+        totalCost,
+        netMargin
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/expenses', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const {
+      id,
+      date,
+      category,
+      amount,
+      paymentMode,
+      paidTo,
+      vehicleId,
+      vehicleLabel,
+      driverName,
+      litres,
+      odometerKm,
+      tripPurpose,
+      notes
+    } = req.body || {};
+
+    const parsedId = id ? parseInt(id, 10) : 0;
+    const allowed =
+      (await canAccessModule(req, 'reports', parsedId > 0 ? 'edit' : 'add')) ||
+      (await canAccessModule(req, 'payroll', parsedId > 0 ? 'edit' : 'add'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const cleanCategory = String(category || '').trim();
+    const cleanAmount = Number(parseFloat(amount || 0).toFixed(2)) || 0;
+    if (!cleanCategory) {
+      return res.status(400).json({ error: 'Expense category is required.' });
+    }
+    if (cleanAmount <= 0) {
+      return res.status(400).json({ error: 'Amount must be greater than 0.' });
+    }
+
+    const saved = await prisma.$transaction(async (tx) => {
+      const parsedVehId = vehicleId ? parseInt(vehicleId, 10) : null;
+      let resolvedVehLabel = vehicleLabel ? String(vehicleLabel).trim() : null;
+      if (parsedVehId && !resolvedVehLabel) {
+        const veh = await tx.vehicle.findUnique({ where: { id: parsedVehId } });
+        if (veh) resolvedVehLabel = veh.no;
+      }
+
+      const dataPayload = {
+        date: date ? new Date(date) : new Date(),
+        category: cleanCategory,
+        amount: cleanAmount,
+        paymentMode: String(paymentMode || 'Cash').trim() || 'Cash',
+        paidTo: paidTo ? String(paidTo).trim() : null,
+        vehicleId: parsedVehId,
+        vehicleLabel: resolvedVehLabel,
+        driverName: driverName ? String(driverName).trim() : null,
+        litres: litres != null && String(litres).trim() !== '' ? Number(parseFloat(litres).toFixed(2)) : null,
+        odometerKm: odometerKm != null && String(odometerKm).trim() !== '' ? parseInt(odometerKm, 10) : null,
+        tripPurpose: tripPurpose ? String(tripPurpose).trim() : null,
+        notes: notes ? String(notes).trim() : null,
+        createdBy: String(req.user?.username || 'admin')
+      };
+
+      if (parsedId > 0) {
+        const existing = await tx.factoryExpense.findUnique({ where: { id: parsedId } });
+        if (!existing) throw new Error('Expense record not found.');
+        const updated = await tx.factoryExpense.update({
+          where: { id: parsedId },
+          data: dataPayload,
+          include: { vehicle: true }
+        });
+        await writeAuditLog(tx, req, {
+          module: 'Expense',
+          action: 'UPDATE',
+          recordId: updated.id,
+          targetDate: date,
+          summary: `Updated ${updated.number} (${cleanCategory}: ₹${cleanAmount.toFixed(2)})`,
+          beforeData: { id: existing.id, number: existing.number, category: existing.category, amount: Number(existing.amount || 0) },
+          afterData: { id: updated.id, number: updated.number, category: updated.category, amount: cleanAmount }
+        });
+        return updated;
+      }
+
+      const placeholder = `EXP-TMP-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const created = await tx.factoryExpense.create({
+        data: { number: placeholder, ...dataPayload }
+      });
+      const seqNumber = `EXP-${String(created.id).padStart(4, '0')}`;
+      const finalRow = await tx.factoryExpense.update({
+        where: { id: created.id },
+        data: { number: seqNumber },
+        include: { vehicle: true }
+      });
+      await writeAuditLog(tx, req, {
+        module: 'Expense',
+        action: 'CREATE',
+        recordId: finalRow.id,
+        targetDate: date,
+        summary: `Recorded ${finalRow.number} (${cleanCategory}: ₹${cleanAmount.toFixed(2)})`,
+        afterData: { id: finalRow.id, number: finalRow.number, category: cleanCategory, amount: cleanAmount }
+      });
+      return finalRow;
+    });
+
+    res.json(saved);
+  } catch (err) {
+    const code = err.message === 'Expense record not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
+  }
+});
+
+app.delete('/api/expenses/:id', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const allowed =
+      (await canAccessModule(req, 'reports', 'delete')) ||
+      (await canAccessModule(req, 'payroll', 'delete')) ||
+      (await canAccessModule(req, 'reports', 'edit'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const expId = parseInt(req.params.id, 10);
+    await prisma.$transaction(async (tx) => {
+      const existing = await tx.factoryExpense.findUnique({ where: { id: expId } });
+      if (!existing) throw new Error('Expense record not found.');
+      await tx.factoryExpense.delete({ where: { id: expId } });
+      await writeAuditLog(tx, req, {
+        module: 'Expense',
+        action: 'DELETE',
+        recordId: existing.id,
+        targetDate: existing.date,
+        summary: `Deleted expense ${existing.number} (${existing.category}: ₹${Number(existing.amount || 0).toFixed(2)})`,
+        beforeData: { id: existing.id, number: existing.number, category: existing.category, amount: Number(existing.amount || 0) }
+      });
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    const code = err.message === 'Expense record not found.' ? 404 : 400;
     res.status(code).json({ error: err.message });
   }
 });

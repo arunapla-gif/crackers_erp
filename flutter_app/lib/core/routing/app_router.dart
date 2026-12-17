@@ -23,10 +23,12 @@ import 'package:crackers_erp/ui/features/factory_orders/view_models/factory_orde
 import 'package:crackers_erp/ui/features/factory_orders/views/factory_orders_screen.dart';
 import 'package:crackers_erp/ui/features/hr/view_models/payroll_view_model.dart';
 import 'package:crackers_erp/ui/features/hr/views/payroll_entry_screen.dart';
+import 'package:crackers_erp/ui/features/inventory/view_models/factory_expenses_view_model.dart';
 import 'package:crackers_erp/ui/features/inventory/view_models/inventory_history_view_model.dart';
 import 'package:crackers_erp/ui/features/inventory/view_models/purchase_view_model.dart';
 import 'package:crackers_erp/ui/features/inventory/view_models/stock_view_model.dart';
 import 'package:crackers_erp/ui/features/inventory/view_models/transfer_view_model.dart';
+import 'package:crackers_erp/ui/features/inventory/views/factory_expenses_screen.dart';
 import 'package:crackers_erp/ui/features/inventory/views/godown_stock_screen.dart';
 import 'package:crackers_erp/ui/features/inventory/views/inventory_history_screen.dart';
 import 'package:crackers_erp/ui/features/inventory/views/purchase_entry_screen.dart';
@@ -91,6 +93,7 @@ class AppRouter {
     required this.stockViewModel,
     required this.transferViewModel,
     required this.inventoryHistoryViewModel,
+    this.factoryExpensesViewModel,
     required this.payrollViewModel,
     required this.companyProfileViewModel,
     required this.userMasterViewModel,
@@ -304,6 +307,13 @@ class AppRouter {
               builder: (context, state) =>
                   PayrollEntryScreen(viewModel: payrollViewModel),
             ),
+            if (factoryExpensesViewModel != null)
+              GoRoute(
+                path: '/expenses',
+                builder: (context, state) => FactoryExpensesScreen(
+                  viewModel: factoryExpensesViewModel!,
+                ),
+              ),
 
             // Admin & Legacy Portal
             GoRoute(
@@ -364,6 +374,7 @@ class AppRouter {
   final StockViewModel stockViewModel;
   final TransferViewModel transferViewModel;
   final InventoryHistoryViewModel inventoryHistoryViewModel;
+  final FactoryExpensesViewModel? factoryExpensesViewModel;
   final PayrollViewModel payrollViewModel;
   final CompanyProfileViewModel companyProfileViewModel;
   final UserMasterViewModel userMasterViewModel;
@@ -421,6 +432,9 @@ class AppRouter {
     if (loc.startsWith('/machines')) return user.canView('machines');
     if (loc.startsWith('/employees')) return user.canView('employees');
     if (loc.startsWith('/payroll')) return user.canView('payroll');
+    if (loc.startsWith('/expenses')) {
+      return user.canView('reports') || user.canView('payroll');
+    }
     if (loc.startsWith('/inventory-history') ||
         loc.startsWith('/eway-bills') ||
         loc.startsWith('/legacy')) {
