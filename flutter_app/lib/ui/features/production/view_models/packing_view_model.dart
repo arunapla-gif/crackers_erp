@@ -266,6 +266,66 @@ class PackingViewModel extends ChangeNotifier {
     }
   }
 
+  Future<bool> recordOpeningLooseBalance({
+    required int productId,
+    required String productName,
+    required int looseBoxes,
+    String? remarks,
+    DateTime? date,
+  }) async {
+    isSubmitting = true;
+    errorMessage = null;
+    successMessage = null;
+    notifyListeners();
+
+    try {
+      final res = await _repository.recordOpeningLooseBalance(
+        date: date ?? selectedDate,
+        productId: productId,
+        looseBoxes: looseBoxes,
+        remarks: remarks,
+      );
+      final remaining =
+          (res['looseRemainingAfter'] as num?)?.toInt() ?? looseBoxes;
+      successMessage =
+          'Added +$looseBoxes opening loose boxes to $productName (Loose balance: $remaining).';
+      await loadSummary(silent: true);
+      return true;
+    } catch (err) {
+      errorMessage = err is ApiException
+          ? err.message
+          : 'Failed to save opening loose boxes: $err';
+      return false;
+    } finally {
+      isSubmitting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> reverseEntry(PackingEntryRecord entry) async {
+    isSubmitting = true;
+    errorMessage = null;
+    successMessage = null;
+    notifyListeners();
+
+    try {
+      await _repository.reversePackingEntry(entry.id);
+      successMessage = entry.isMasterCarton
+          ? 'Reversed ${entry.masterCartonsSealed} sealed Master Cartons of ${entry.productName}.'
+          : 'Reversed ${entry.innerBoxesPacked} boxes of ${entry.productName}.';
+      await loadSummary(silent: true);
+      return true;
+    } catch (err) {
+      errorMessage = err is ApiException
+          ? err.message
+          : 'Failed to reverse packing entry: $err';
+      return false;
+    } finally {
+      isSubmitting = false;
+      notifyListeners();
+    }
+  }
+
   void reset() {
     isLoading = false;
     isSubmitting = false;

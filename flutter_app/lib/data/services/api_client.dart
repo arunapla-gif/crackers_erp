@@ -133,10 +133,15 @@ abstract class ApiClient {
     Map<String, dynamic> payload,
   );
   Future<Map<String, dynamic>> sealMasterCartons(Map<String, dynamic> payload);
+  Future<Map<String, dynamic>> recordOpeningLooseBalance(
+    Map<String, dynamic> payload,
+  );
+  Future<Map<String, dynamic>> reversePackingEntry(int id);
   Future<Map<String, dynamic>> getFactoryDispatches();
   Future<Map<String, dynamic>> createFactoryDispatch(
     Map<String, dynamic> payload,
   );
+  Future<Map<String, dynamic>> reverseFactoryDispatch(int id);
 
   // Legacy Archive APIs
   Future<Map<String, dynamic>> getLegacyAnalytics();
@@ -928,6 +933,24 @@ class HttpApiClient implements ApiClient {
   }
 
   @override
+  Future<Map<String, dynamic>> recordOpeningLooseBalance(
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await _send(
+      method: 'POST',
+      path: '/packing/opening-balance',
+      body: payload,
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> reversePackingEntry(int id) async {
+    final res = await _send(method: 'DELETE', path: '/packing/entries/$id');
+    return _asMap(res);
+  }
+
+  @override
   Future<Map<String, dynamic>> getFactoryDispatches() async {
     final res = await _send(method: 'GET', path: '/factory-dispatches');
     return _asMap(res);
@@ -942,6 +965,12 @@ class HttpApiClient implements ApiClient {
       path: '/factory-dispatches',
       body: payload,
     );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> reverseFactoryDispatch(int id) async {
+    final res = await _send(method: 'DELETE', path: '/factory-dispatches/$id');
     return _asMap(res);
   }
 

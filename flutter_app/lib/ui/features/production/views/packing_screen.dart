@@ -89,6 +89,49 @@ class _PackingScreenState extends State<PackingScreen>
     );
   }
 
+  Future<void> _openOpeningBalanceSheet() async {
+    if (widget.viewModel.allProducts.isEmpty) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => _OpeningLooseBalanceSheet(viewModel: widget.viewModel),
+    );
+  }
+
+  Future<void> _confirmReverseEntry(PackingEntryRecord entry) async {
+    final desc = entry.isMasterCarton
+        ? 'Reverse ${entry.masterCartonsSealed} sealed Master Cartons of ${entry.productName} and restore ${entry.innerBoxesConsumed} boxes back to Loose Inner Boxes?'
+        : entry.isOpeningLoose
+        ? 'Reverse opening balance of +${entry.innerBoxesPacked} loose boxes on ${entry.productName}?'
+        : 'Reverse ${entry.innerBoxesPacked} inner boxes of ${entry.productName} and return units back to Unpacked Tape Production?';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reverse Packing Entry?'),
+        content: Text(desc),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-reverse-packing-btn'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: ErpTheme.dangerRose),
+            child: const Text('Reverse Entry'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await widget.viewModel.reverseEntry(entry);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isEmbedded = ErpShellScope.isEmbeddedShell(context);
@@ -108,6 +151,14 @@ class _PackingScreenState extends State<PackingScreen>
               : AppBar(
                   title: const Text('Packing & Master Cartons'),
                   actions: [
+                    if (widget.authViewModel.currentUser?.isAdmin == true)
+                      IconButton(
+                        tooltip: 'Opening Loose Boxes',
+                        onPressed: vm.allProducts.isEmpty
+                            ? null
+                            : _openOpeningBalanceSheet,
+                        icon: const Icon(Icons.playlist_add_rounded),
+                      ),
                     IconButton(
                       tooltip: 'Refresh',
                       onPressed: vm.isLoading ? null : vm.loadSummary,
@@ -127,6 +178,18 @@ class _PackingScreenState extends State<PackingScreen>
                         '1. Tape Production Output → 2. Pack Into Inner Box Style → 3. Seal Master Cartons.',
                     accentColor: ErpTheme.productionAmber,
                     actions: [
+                      if (widget.authViewModel.currentUser?.isAdmin == true)
+                        OutlinedButton.icon(
+                          key: const ValueKey('opening-loose-btn'),
+                          onPressed: vm.allProducts.isEmpty
+                              ? null
+                              : _openOpeningBalanceSheet,
+                          icon: const Icon(
+                            Icons.playlist_add_rounded,
+                            size: 16,
+                          ),
+                          label: const Text('Opening Loose'),
+                        ),
                       OutlinedButton.icon(
                         onPressed: _pickDate,
                         icon: const Icon(Icons.calendar_today_rounded, size: 15),
@@ -887,43 +950,68 @@ class _PackingScreenState extends State<PackingScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+                        Row(
                           children: [
-                            ErpBadge(
-                              label: e.isMasterCarton
-                                  ? 'SEALED CARTONS'
-                                  : 'INNER PACKED',
-                              backgroundColor: e.isMasterCarton
-                                  ? ErpTheme.godownTealSoft
-                                  : ErpTheme.productionAmberSoft,
-                              foregroundColor: e.isMasterCarton
-                                  ? ErpTheme.godownTealDark
-                                  : ErpTheme.productionAmberDark,
-                            ),
-                            Text(
-                              dateFmt.format(e.date),
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: ErpTheme.slate500,
+                            Expanded(
+                              child: Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  ErpBadge(
+                                    label: e.isMasterCarton
+                                        ? 'SEALED CARTONS'
+                                        : e.isOpeningLoose
+                                        ? 'OPENING LOOSE'
+                                        : 'INNER PACKED',
+                                    backgroundColor: e.isMasterCarton
+                                        ? ErpTheme.godownTealSoft
+                                        : e.isOpeningLoose
+                                        ? ErpTheme.hrIndigoSoft
+                                        : ErpTheme.productionAmberSoft,
+                                    foregroundColor: e.isMasterCarton
+                                        ? ErpTheme.godownTealDark
+                                        : e.isOpeningLoose
+                                        ? ErpTheme.hrIndigo
+                                        : ErpTheme.productionAmberDark,
+                                  ),
+                                  Text(
+                                    dateFmt.format(e.date),
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: ErpTheme.slate500,
+                                    ),
+                                  ),
+                                  Text(
+                                    '• By ${e.createdBy}',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: ErpTheme.slate500,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            Text(
-                              '• By ${e.createdBy}',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: ErpTheme.slate500,
+                            IconButton(
+                              key: ValueKey('reverse-packing-entry-${e.id}'),
+                              tooltip: 'Reverse / Undo Entry',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: vm.isSubmitting
+                                  ? null
+                                  : () => _confirmReverseEntry(e),
+                              icon: const Icon(
+                                Icons.undo_rounded,
+                                size: 18,
+                                color: ErpTheme.dangerRose,
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          '${e.wipName != null && !e.isMasterCarton ? 'Tape ${e.wipName} → ' : ''}${e.productName} (${e.productCode})',
+                          '${e.wipName != null && !e.isMasterCarton && !e.isOpeningLoose ? 'Tape ${e.wipName} → ' : ''}${e.productName} (${e.productCode})',
                           style: const TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w800,
@@ -1612,6 +1700,169 @@ class _SealMasterCartonsSheetState extends State<_SealMasterCartonsSheet> {
                     ? 'Seal $cartons Master Cartons'
                     : 'Seal Master Cartons',
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OpeningLooseBalanceSheet extends StatefulWidget {
+  const _OpeningLooseBalanceSheet({required this.viewModel});
+
+  final PackingViewModel viewModel;
+
+  @override
+  State<_OpeningLooseBalanceSheet> createState() =>
+      _OpeningLooseBalanceSheetState();
+}
+
+class _OpeningLooseBalanceSheetState extends State<_OpeningLooseBalanceSheet> {
+  late int _selectedProductId;
+  final TextEditingController _qtyCtrl = TextEditingController();
+  final TextEditingController _remarksCtrl = TextEditingController(
+    text: 'Opening floor loose inner boxes',
+  );
+  String? _formError;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedProductId = widget.viewModel.allProducts.first.id;
+  }
+
+  @override
+  void dispose() {
+    _qtyCtrl.dispose();
+    _remarksCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vm = widget.viewModel;
+    final products = vm.allProducts;
+    final selected = products.firstWhere((p) => p.id == _selectedProductId);
+    final qty = int.tryParse(_qtyCtrl.text.trim()) ?? 0;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        18,
+        14,
+        18,
+        MediaQuery.of(context).viewInsets.bottom + 18,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: ErpTheme.slate200,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Admin: Add Opening Loose Inner Boxes',
+              style: TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w900,
+                color: ErpTheme.slate900,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Seeds existing floor loose inner boxes directly into Master Carton queue without creating fake Tape worker production.',
+              style: TextStyle(fontSize: 12, color: ErpTheme.slate500),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<int>(
+              initialValue: _selectedProductId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Finished Garland Box Style *',
+              ),
+              items: products
+                  .map(
+                    (p) => DropdownMenuItem<int>(
+                      value: p.id,
+                      child: Text(
+                        '${p.name} (${p.boxesPerCase}/case • Loose: ${p.looseInnerBoxes})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (val) {
+                if (val != null) setState(() => _selectedProductId = val);
+              },
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('opening-loose-qty-field'),
+              controller: _qtyCtrl,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onChanged: (_) => setState(() => _formError = null),
+              decoration: const InputDecoration(
+                labelText: 'Opening Loose Inner Boxes *',
+                hintText: 'e.g. 28',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _remarksCtrl,
+              decoration: const InputDecoration(labelText: 'Remarks'),
+            ),
+            if (_formError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _formError!,
+                style: const TextStyle(
+                  color: ErpTheme.dangerRose,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              key: const ValueKey('save-opening-loose-btn'),
+              onPressed: vm.isSubmitting
+                  ? null
+                  : () async {
+                      if (qty <= 0) {
+                        setState(() {
+                          _formError = 'Enter loose boxes count (> 0).';
+                        });
+                        return;
+                      }
+                      final ok = await vm.recordOpeningLooseBalance(
+                        productId: selected.id,
+                        productName: selected.name,
+                        looseBoxes: qty,
+                        remarks: _remarksCtrl.text,
+                      );
+                      if (!context.mounted) return;
+                      if (ok) {
+                        Navigator.of(context).pop();
+                      } else {
+                        setState(() {
+                          _formError = vm.errorMessage ?? 'Could not save.';
+                        });
+                      }
+                    },
+              style: FilledButton.styleFrom(backgroundColor: ErpTheme.hrIndigo),
+              icon: const Icon(Icons.playlist_add_check_rounded),
+              label: const Text('Add Opening Loose Boxes'),
             ),
           ],
         ),

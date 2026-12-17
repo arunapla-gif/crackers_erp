@@ -27,7 +27,8 @@ class PackingDispatchRepository {
       'innerBoxesPacked': innerBoxesPacked,
       'damagedBoxes': damagedBoxes,
       'autoSealCartons': autoSealCartons,
-      if (remarks != null && remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+      if (remarks != null && remarks.trim().isNotEmpty)
+        'remarks': remarks.trim(),
     });
   }
 
@@ -43,8 +44,28 @@ class PackingDispatchRepository {
       'productId': productId,
       'masterCartonsSealed': masterCartonsSealed,
       'targetGodownId': ?targetGodownId,
-      if (remarks != null && remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+      if (remarks != null && remarks.trim().isNotEmpty)
+        'remarks': remarks.trim(),
     });
+  }
+
+  Future<Map<String, dynamic>> recordOpeningLooseBalance({
+    required DateTime date,
+    required int productId,
+    required int looseBoxes,
+    String? remarks,
+  }) async {
+    return _apiClient.recordOpeningLooseBalance({
+      'date': toIsoCalendarDate(date),
+      'productId': productId,
+      'looseBoxes': looseBoxes,
+      if (remarks != null && remarks.trim().isNotEmpty)
+        'remarks': remarks.trim(),
+    });
+  }
+
+  Future<Map<String, dynamic>> reversePackingEntry(int id) {
+    return _apiClient.reversePackingEntry(id);
   }
 
   Future<FactoryDispatchOverview> fetchFactoryDispatches() async {
@@ -59,6 +80,7 @@ class PackingDispatchRepository {
     int? toGodownId,
     int? transporterId,
     String? transporterName,
+    int? customerId,
     String? customerName,
     String? lrNumber,
     String? vehicleNo,
@@ -74,6 +96,7 @@ class PackingDispatchRepository {
       'transporterId': ?transporterId,
       if (transporterName != null && transporterName.trim().isNotEmpty)
         'transporterName': transporterName.trim(),
+      'customerId': ?customerId,
       if (customerName != null && customerName.trim().isNotEmpty)
         'customerName': customerName.trim(),
       if (lrNumber != null && lrNumber.trim().isNotEmpty)
@@ -82,9 +105,14 @@ class PackingDispatchRepository {
         'vehicleNo': vehicleNo.trim(),
       if (driverName != null && driverName.trim().isNotEmpty)
         'driverName': driverName.trim(),
-      if (remarks != null && remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+      if (remarks != null && remarks.trim().isNotEmpty)
+        'remarks': remarks.trim(),
       'items': items,
     });
     return FactoryDispatchRecord.fromJson(json);
+  }
+
+  Future<Map<String, dynamic>> reverseFactoryDispatch(int id) {
+    return _apiClient.reverseFactoryDispatch(id);
   }
 }

@@ -5,8 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:crackers_erp/core/theme/erp_theme.dart';
 import 'package:crackers_erp/data/repositories/auth_repository.dart';
+import 'package:crackers_erp/data/repositories/employee_repository.dart';
 import 'package:crackers_erp/data/repositories/packing_dispatch_repository.dart';
+import 'package:crackers_erp/data/repositories/production_repository.dart';
+import 'package:crackers_erp/domain/models/wip_product.dart';
 import 'package:crackers_erp/ui/features/auth/view_models/auth_view_model.dart';
+import 'package:crackers_erp/ui/features/production/view_models/daily_production_view_model.dart';
 import 'package:crackers_erp/ui/features/production/view_models/factory_dispatch_view_model.dart';
 import 'package:crackers_erp/ui/features/production/view_models/packing_view_model.dart';
 import 'package:crackers_erp/ui/features/production/views/factory_dispatch_pdf.dart';
@@ -383,10 +387,29 @@ void main() {
         dispatchVm.setDestinationType('TRANSPORTER');
         dispatchVm.setSelectedTransporterId(1);
         dispatchVm.setCartonsForProduct(10, 5, 12);
+
+        // Missing Consignee (Customer) must be blocked!
+        final blockedWithoutConsignee = await dispatchVm.submitDispatch(
+          vehicleNoInput: 'TN-67-AB-1234',
+          driverNameInput: 'முருகன்',
+          customerNameInput: '',
+          lrNumberInput: 'LR-901',
+          remarksInput: 'Urgent parcel',
+        );
+        expect(blockedWithoutConsignee, isNull);
+        expect(
+          dispatchVm.errorMessage,
+          contains('Consignee (Customer)'),
+        );
+        // Stock untouched when blocked
+        expect(api.godownCartonsByGodownAndProduct[1]?[10], 12);
+
+        // Now select Consignee from Customer Master (id: 1) -> deducts stock!
+        dispatchVm.setSelectedCustomerId(1);
         final dc2 = await dispatchVm.submitDispatch(
           vehicleNoInput: 'TN-67-AB-1234',
           driverNameInput: 'முருகன்',
-          customerNameInput: 'Siva Fireworks',
+          customerNameInput: '',
           lrNumberInput: 'LR-901',
           remarksInput: 'Urgent parcel',
         );
@@ -394,12 +417,61 @@ void main() {
         expect(dc2!.challanNo, 'DC-0002');
         expect(dc2.isOwnGodown, isFalse);
         expect(dc2.transporterName, 'KPN Parcel');
+        expect(dc2.customerName, isNotEmpty);
         expect(api.godownCartonsByGodownAndProduct[1]?[10], 7);
 
         final pdfBytes = await buildFactoryGatePassPdf(dc2);
         expect(pdfBytes.length, greaterThan(1000));
         expect(utf8.decode(pdfBytes.sublist(0, 5)), '%PDF-');
+
+        // Reversing DC-0002 restores 5 cartons back to Factory Ready Stock (7 -> 12)
+        final reversedOk = await dispatchVm.reverseDispatch(dc2);
+        expect(reversedOk, isTrue);
+        expect(api.godownCartonsByGodownAndProduct[1]?[10], 12);
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    test(
+      'Box Packing WIP items match Box Packing workers cleanly without polluting Tape or Packing queue',
+      () {
+        final api = _buildGarlandFakeApi();
+        final storage = InMemoryLocalStorageService();
+        final vm = DailyProductionViewModel(
+          productionRepository: ProductionRepository(
+            apiClient: api,
+            storage: storage,
+          ),
+          employeeRepository: EmployeeRepository(apiClient: api),
+        );
+
+        const boxPackingWip = WipProduct(
+          id: 90,
+          code: 'WIP018',
+          name: '1000 (400)',
+          type: 'WIP',
+          category: 'BOX PACKING',
+          subCategory: '400 COUNT',
+          unit: 'Box',
+          boxesPerCase: 1,
+          status: 'Active',
+        );
+        const tapeWip = WipProduct(
+          id: 36,
+          code: 'WIP004',
+          name: '400',
+          type: 'WIP',
+          category: 'TAPE',
+          subCategory: '400 COUNT',
+          unit: 'Unit',
+          boxesPerCase: 1,
+          status: 'Active',
+        );
+
+        expect(vm.doesWipProductMatchRole(boxPackingWip, 'Box Packing'), isTrue);
+        expect(vm.doesWipProductMatchRole(boxPackingWip, 'Tape'), isFalse);
+        expect(vm.doesWipProductMatchRole(tapeWip, 'Tape'), isTrue);
+        expect(vm.doesWipProductMatchRole(tapeWip, 'Box Packing'), isFalse);
       },
     );
   });

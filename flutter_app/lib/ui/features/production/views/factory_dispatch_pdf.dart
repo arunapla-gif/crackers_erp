@@ -164,13 +164,18 @@ Future<Uint8List> buildFactoryGatePassPdf(
                     pw.SizedBox(height: 5),
                     metaRow('Dispatch Date:', dateFmt.format(dispatch.date)),
                     metaRow('From Godown:', dispatch.fromGodownName),
-                    metaRow(
-                      dispatch.isOwnGodown ? 'To Godown:' : 'Transporter:',
-                      dispatch.destinationDisplay,
-                    ),
-                    if (!dispatch.isOwnGodown &&
-                        (dispatch.customerName ?? '').isNotEmpty)
-                      metaRow('Party / Buyer:', dispatch.customerName!),
+                    if (dispatch.isOwnGodown)
+                      metaRow('To Godown:', dispatch.toGodownName ?? '-')
+                    else ...[
+                      metaRow(
+                        'Consignee:',
+                        dispatch.customerName ?? '-',
+                      ),
+                      metaRow(
+                        'Transporter:',
+                        dispatch.transporterName ?? '-',
+                      ),
+                    ],
                   ],
                 ),
               ),

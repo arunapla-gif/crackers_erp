@@ -25,7 +25,8 @@ class FactoryDispatchViewModel extends ChangeNotifier {
   int? toGodownId;
   int? selectedTransporterId;
   String customTransporterName = '';
-  String customerName = '';
+  int? selectedCustomerId;
+  String customCustomerName = '';
   String lrNumber = '';
   String vehicleNo = '';
   String driverName = '';
@@ -39,6 +40,7 @@ class FactoryDispatchViewModel extends ChangeNotifier {
   List<PackingGodownRef> get godowns => overview?.godowns ?? const [];
   List<DispatchTransporterRef> get transporters =>
       overview?.transporters ?? const [];
+  List<DispatchCustomerRef> get customers => overview?.customers ?? const [];
   List<DispatchVehicleRef> get vehicles => overview?.vehicles ?? const [];
 
   List<DispatchStockItem> get availableStockForSource =>
@@ -85,13 +87,13 @@ class FactoryDispatchViewModel extends ChangeNotifier {
 
   void _ensureDefaultGodowns() {
     if (godowns.isEmpty) return;
-    if (fromGodownId == null ||
-        !godowns.any((g) => g.id == fromGodownId)) {
+    if (fromGodownId == null || !godowns.any((g) => g.id == fromGodownId)) {
       final factoryG = godowns.where(
         (g) => g.name.trim().toLowerCase() == 'factory ready stock',
       );
-      fromGodownId =
-          factoryG.isNotEmpty ? factoryG.first.id : godowns.first.id;
+      fromGodownId = factoryG.isNotEmpty
+          ? factoryG.first.id
+          : godowns.first.id;
     }
     if (toGodownId == null ||
         toGodownId == fromGodownId ||
@@ -145,6 +147,22 @@ class FactoryDispatchViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setSelectedCustomerId(int? id) {
+    selectedCustomerId = id;
+    if (id != null) {
+      customCustomerName = '';
+    }
+    notifyListeners();
+  }
+
+  void setCustomCustomerName(String value) {
+    customCustomerName = value;
+    if (value.trim().isNotEmpty) {
+      selectedCustomerId = null;
+    }
+    notifyListeners();
+  }
+
   void setCartonsForProduct(int productId, int cartons, int maxAvailable) {
     final clamped = cartons.clamp(0, maxAvailable);
     if (clamped <= 0) {
@@ -193,6 +211,12 @@ class FactoryDispatchViewModel extends ChangeNotifier {
       return null;
     }
 
+    final typedCustomer = customerNameInput.trim().isNotEmpty
+        ? customerNameInput.trim()
+        : customCustomerName.trim();
+    final typedTransporter =
+        (customTransporterInput ?? customTransporterName).trim();
+
     if (destinationType == 'GODOWN') {
       if (toGodownId == null || toGodownId == fromGodownId) {
         errorMessage = 'Please select a destination godown.';
@@ -200,8 +224,12 @@ class FactoryDispatchViewModel extends ChangeNotifier {
         return null;
       }
     } else {
-      final typedTransporter =
-          (customTransporterInput ?? customTransporterName).trim();
+      if (selectedCustomerId == null && typedCustomer.isEmpty) {
+        errorMessage =
+            'Select or enter a Consignee (Customer) for Transporter dispatch.';
+        notifyListeners();
+        return null;
+      }
       if (selectedTransporterId == null && typedTransporter.isEmpty) {
         errorMessage = 'Select or enter a Transporter name.';
         notifyListeners();
@@ -215,21 +243,25 @@ class FactoryDispatchViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final typedTransporter =
-          (customTransporterInput ?? customTransporterName).trim();
       final created = await _repository.createFactoryDispatch(
         date: selectedDate,
         destinationType: destinationType,
         fromGodownId: fromGodownId!,
         toGodownId: destinationType == 'GODOWN' ? toGodownId : null,
-        transporterId:
-            destinationType == 'TRANSPORTER' ? selectedTransporterId : null,
+        transporterId: destinationType == 'TRANSPORTER'
+            ? selectedTransporterId
+            : null,
         transporterName:
             destinationType == 'TRANSPORTER' && selectedTransporterId == null
             ? typedTransporter
             : null,
+        customerId: destinationType == 'TRANSPORTER'
+            ? selectedCustomerId
+            : null,
         customerName:
-            destinationType == 'TRANSPORTER' ? customerNameInput : null,
+            destinationType == 'TRANSPORTER' && selectedCustomerId == null
+            ? typedCustomer
+            : null,
         lrNumber: destinationType == 'TRANSPORTER' ? lrNumberInput : null,
         vehicleNo: vehicleNoInput,
         driverName: driverNameInput,
@@ -253,6 +285,32 @@ class FactoryDispatchViewModel extends ChangeNotifier {
     }
   }
 
+  Future<bool> reverseDispatch(FactoryDispatchRecord record) async {
+    isSubmitting = true;
+    errorMessage = null;
+    successMessage = null;
+    notifyListeners();
+
+    try {
+      await _repository.reverseFactoryDispatch(record.id);
+      if (lastCreatedDispatch?.id == record.id) {
+        lastCreatedDispatch = null;
+      }
+      successMessage =
+          'Reversed ${record.challanNo}: ${record.totalCartons} cartons restored to ${record.fromGodownName}.';
+      await loadOverview(silent: true);
+      return true;
+    } catch (err) {
+      errorMessage = err is ApiException
+          ? err.message
+          : 'Failed to reverse dispatch: $err';
+      return false;
+    } finally {
+      isSubmitting = false;
+      notifyListeners();
+    }
+  }
+
   void reset() {
     isLoading = false;
     isSubmitting = false;
@@ -266,7 +324,8 @@ class FactoryDispatchViewModel extends ChangeNotifier {
     toGodownId = null;
     selectedTransporterId = null;
     customTransporterName = '';
-    customerName = '';
+    selectedCustomerId = null;
+    customCustomerName = '';
     lrNumber = '';
     vehicleNo = '';
     driverName = '';
@@ -275,4 +334,3 @@ class FactoryDispatchViewModel extends ChangeNotifier {
     notifyListeners();
   }
 }
-

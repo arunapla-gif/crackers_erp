@@ -1560,6 +1560,92 @@ class FakeApiClient implements ApiClient {
   }
 
   @override
+  Future<Map<String, dynamic>> recordOpeningLooseBalance(
+    Map<String, dynamic> payload,
+  ) async {
+    final pid = (payload['productId'] as num).toInt();
+    final addQty = (payload['looseBoxes'] as num).toInt();
+    final prod = productsData.firstWhere((p) => p['id'] == pid);
+    final bpc = ((prod['boxesPerCase'] as num?)?.toInt() ?? 1).clamp(1, 999999);
+    final nextLoose = (packingLooseBoxesByProduct[pid] ?? 0) + addQty;
+    packingLooseBoxesByProduct[pid] = nextLoose;
+
+    final entry = {
+      'id': packingEntriesData.length + 1,
+      'date': (payload['date'] ?? DateTime.now().toIso8601String()).toString(),
+      'entryType': 'OPENING_LOOSE',
+      'productId': pid,
+      'productCode': prod['code'] ?? '',
+      'productName': prod['name'] ?? '',
+      'subCategory': prod['subCategory'],
+      'innerBoxesPacked': addQty,
+      'damagedBoxes': 0,
+      'masterCartonsSealed': 0,
+      'boxesPerCase': bpc,
+      'innerBoxesConsumed': 0,
+      'looseRemainingAfter': nextLoose,
+      'targetGodownName': null,
+      'remarks': payload['remarks'] ?? 'Opening floor loose inner boxes',
+      'createdBy': 'admin',
+      'createdAt': DateTime.now().toIso8601String(),
+    };
+    packingEntriesData.insert(0, entry);
+    return {
+      'entry': entry,
+      'productName': prod['name'],
+      'looseRemainingAfter': nextLoose,
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> reversePackingEntry(int id) async {
+    final idx = packingEntriesData.indexWhere((e) => e['id'] == id);
+    if (idx < 0) {
+      throw const ApiException('Packing entry not found.', statusCode: 404);
+    }
+    final entry = packingEntriesData[idx];
+    final pid = (entry['productId'] as num).toInt();
+    final entryType = (entry['entryType'] ?? '').toString();
+
+    if (entryType == 'MASTER_CARTON') {
+      final cartons = (entry['masterCartonsSealed'] as num).toInt();
+      final consumed = (entry['innerBoxesConsumed'] as num).toInt();
+      final targetName =
+          (entry['targetGodownName'] ?? 'Factory Ready Stock').toString();
+      final targetG = godownsData.firstWhere(
+        (g) => g['name'].toString() == targetName,
+        orElse: _ensureFakeFactoryGodown,
+      );
+      final gid = targetG['id'] as int;
+      final avail = godownCartonsByGodownAndProduct[gid]?[pid] ?? 0;
+      if (avail < cartons) {
+        throw const ApiException(
+          'Cannot reverse Master Cartons already dispatched.',
+          statusCode: 400,
+        );
+      }
+      godownCartonsByGodownAndProduct[gid]![pid] = avail - cartons;
+      final nextLoose = (packingLooseBoxesByProduct[pid] ?? 0) + consumed;
+      packingLooseBoxesByProduct[pid] = nextLoose;
+      packingEntriesData.removeAt(idx);
+      return {'reversedId': id, 'looseRemainingAfter': nextLoose};
+    } else {
+      final packed = (entry['innerBoxesPacked'] as num).toInt();
+      final currLoose = packingLooseBoxesByProduct[pid] ?? 0;
+      if (currLoose < packed) {
+        throw const ApiException(
+          'Cannot reverse inner boxes already sealed into Master Cartons.',
+          statusCode: 400,
+        );
+      }
+      final nextLoose = currLoose - packed;
+      packingLooseBoxesByProduct[pid] = nextLoose;
+      packingEntriesData.removeAt(idx);
+      return {'reversedId': id, 'looseRemainingAfter': nextLoose};
+    }
+  }
+
+  @override
   Future<Map<String, dynamic>> getFactoryDispatches() async {
     _ensureFakeFactoryGodown();
     final stockByGodown = <String, List<Map<String, dynamic>>>{};
@@ -1592,6 +1678,16 @@ class FakeApiClient implements ApiClient {
       'transporters': transportersData
           .map((t) => {'id': t['id'], 'name': t['name'], 'city': t['city']})
           .toList(),
+      'customers': customersData
+          .map(
+            (c) => {
+              'id': c['id'],
+              'name': c['name'],
+              'city': c['city'],
+              'state': c['state'],
+            },
+          )
+          .toList(),
       'vehicles': vehiclesData
           .map(
             (v) => {
@@ -1618,6 +1714,35 @@ class FakeApiClient implements ApiClient {
         ? godownsData.firstWhere((g) => g['id'] == toId)
         : null;
 
+    String? customerName = payload['customerName']?.toString().trim();
+    if (payload['customerId'] != null) {
+      final cid = (payload['customerId'] as num).toInt();
+      final foundCust = customersData.where((c) => c['id'] == cid);
+      if (foundCust.isNotEmpty) {
+        final c = foundCust.first;
+        final city = (c['city'] ?? '').toString().trim();
+        customerName = city.isNotEmpty ? '${c['name']} ($city)' : '${c['name']}';
+      }
+    }
+    if (destType == 'TRANSPORTER' &&
+        (customerName == null || customerName.isEmpty)) {
+      throw const ApiException(
+        'Consignee (Customer) is required for Transporter dispatch.',
+        statusCode: 400,
+      );
+    }
+
+    String? transporterName = payload['transporterName']?.toString().trim();
+    if (payload['transporterId'] != null) {
+      final tid = (payload['transporterId'] as num).toInt();
+      final found = transportersData.where((t) => t['id'] == tid);
+      if (found.isNotEmpty) transporterName = found.first['name'].toString();
+    }
+    if (destType == 'TRANSPORTER' &&
+        (transporterName == null || transporterName.isEmpty)) {
+      throw const ApiException('Transporter name is required.', statusCode: 400);
+    }
+
     final rawItems = payload['items'] as List<dynamic>;
     final resolvedItems = <Map<String, dynamic>>[];
     var totalCartons = 0;
@@ -1634,7 +1759,7 @@ class FakeApiClient implements ApiClient {
       final cartons = (m['cartons'] as num).toInt();
       final avail = srcMap[pid] ?? 0;
       if (cartons > avail) {
-        throw ApiException('Insufficient stock.', statusCode: 400);
+        throw const ApiException('Insufficient stock.', statusCode: 400);
       }
       final prod = productsData.firstWhere((p) => p['id'] == pid);
       final bpc = ((prod['boxesPerCase'] as num?)?.toInt() ?? 1).clamp(1, 999999);
@@ -1659,13 +1784,6 @@ class FakeApiClient implements ApiClient {
       });
     }
 
-    String? transporterName = payload['transporterName']?.toString();
-    if (payload['transporterId'] != null) {
-      final tid = (payload['transporterId'] as num).toInt();
-      final found = transportersData.where((t) => t['id'] == tid);
-      if (found.isNotEmpty) transporterName = found.first['name'].toString();
-    }
-
     final nextId = factoryDispatchesData.length + 1;
     final challanNo = 'DC-${nextId.toString().padLeft(4, '0')}';
     final record = {
@@ -1679,7 +1797,7 @@ class FakeApiClient implements ApiClient {
       'toGodownName': toG?['name'],
       'transporterId': payload['transporterId'],
       'transporterName': transporterName,
-      'customerName': payload['customerName'],
+      'customerName': customerName,
       'lrNumber': payload['lrNumber'],
       'vehicleNo': payload['vehicleNo'],
       'driverName': payload['driverName'],
@@ -1692,5 +1810,42 @@ class FakeApiClient implements ApiClient {
     };
     factoryDispatchesData.insert(0, record);
     return record;
+  }
+
+  @override
+  Future<Map<String, dynamic>> reverseFactoryDispatch(int id) async {
+    final idx = factoryDispatchesData.indexWhere((d) => d['id'] == id);
+    if (idx < 0) {
+      throw const ApiException('Dispatch not found.', statusCode: 404);
+    }
+    final rec = factoryDispatchesData[idx];
+    final fromId = (rec['fromGodownId'] as num).toInt();
+    final toId = (rec['toGodownId'] as num?)?.toInt();
+    final destType = (rec['destinationType'] ?? 'GODOWN').toString();
+    final items = rec['items'] as List<dynamic>;
+
+    for (final raw in items) {
+      final it = Map<String, dynamic>.from(raw as Map);
+      final pid = (it['productId'] as num).toInt();
+      final cartons = (it['cartons'] as num).toInt();
+      if (destType == 'GODOWN' && toId != null) {
+        final dstAvail = godownCartonsByGodownAndProduct[toId]?[pid] ?? 0;
+        if (dstAvail < cartons) {
+          throw const ApiException(
+            'Insufficient destination stock to reverse.',
+            statusCode: 400,
+          );
+        }
+        godownCartonsByGodownAndProduct[toId]![pid] = dstAvail - cartons;
+      }
+      final srcMap = godownCartonsByGodownAndProduct.putIfAbsent(
+        fromId,
+        () => <int, int>{},
+      );
+      srcMap[pid] = (srcMap[pid] ?? 0) + cartons;
+    }
+
+    factoryDispatchesData.removeAt(idx);
+    return {'reversedId': id, 'challanNo': rec['challanNo']};
   }
 }

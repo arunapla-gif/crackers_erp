@@ -764,8 +764,8 @@ app.post('/api/invoices/:number/ewaybill', async (req, res) => {
   }
 });
 
-// System Credentials Route
-app.get('/api/system-credentials', async (req, res) => {
+// System Credentials Route (Admin Only)
+app.get('/api/system-credentials', requireAdmin, async (req, res) => {
   try {
     res.json({
       WHITEBOOKS_USERNAME: process.env.WHITEBOOKS_USERNAME,
@@ -832,6 +832,8 @@ app.post('/api/purchases', async (req, res) => {
   const { id, number, date, supplier, billNo, qty, subtotal, tax, cgst, sgst, igst, discount, value, items, status } = req.body;
   const currentStatus = status || 'Active';
   try {
+    const allowed = await canAccessModule(req, 'purchase', id ? 'edit' : 'add');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
     const result = await prisma.$transaction(async (tx) => {
       // 1. If updating, reverse old stock first
       if (id) {
@@ -932,6 +934,8 @@ app.post('/api/purchases', async (req, res) => {
 
 app.post('/api/purchases/:id/status', async (req, res) => {
   try {
+    const allowed = await canAccessModule(req, 'purchase', 'edit');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
     const { status } = req.body;
     const result = await prisma.$transaction(async (tx) => {
       const purchase = await tx.purchase.findUnique({
@@ -981,6 +985,8 @@ app.post('/api/purchases/:id/status', async (req, res) => {
 // Stock Ledger Routes
 app.get('/api/stock', async (req, res) => {
   try {
+    const allowed = await canAccessModule(req, 'stock', 'view');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
     const stock = await prisma.stockLedger.findMany({
       include: { godown: true },
       where: { qty: { gt: 0 } },
@@ -1020,6 +1026,8 @@ app.post('/api/vehicles', async (req, res) => {
 app.post('/api/transfers', async (req, res) => {
   const { number, date, vehicleId, driverName, remarks, qty, items } = req.body;
   try {
+    const allowed = await canAccessModule(req, 'transfers', 'add');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
     const result = await prisma.$transaction(async (tx) => {
       // 1. Check stock availability for all items first
       for (const item of items) {
@@ -1127,6 +1135,8 @@ app.get('/api/history/invoices', async (req, res) => {
 
 app.get('/api/history/purchases', async (req, res) => {
   try {
+    const allowed = await canAccessModule(req, 'reports', 'view');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
     const purchases = await prisma.purchase.findMany({
       orderBy: { date: 'desc' },
       include: { items: { include: { godown: true } } }
@@ -1139,14 +1149,62 @@ app.get('/api/history/purchases', async (req, res) => {
 
 app.get('/api/history/transfers', async (req, res) => {
   try {
-    const transfers = await prisma.stockTransfer.findMany({
-      orderBy: { date: 'desc' },
-      include: { 
-        vehicle: true,
-        items: { include: { fromGodown: true, toGodown: true } } 
-      }
+    const allowed = await canAccessModule(req, 'reports', 'view');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+    const [transfers, dispatches, products] = await Promise.all([
+      prisma.stockTransfer.findMany({
+        orderBy: { date: 'desc' },
+        include: {
+          vehicle: true,
+          items: { include: { fromGodown: true, toGodown: true } }
+        }
+      }),
+      prisma.factoryDispatch.findMany({
+        orderBy: [{ date: 'desc' }, { id: 'desc' }],
+        include: { items: true }
+      }),
+      prisma.product.findMany({
+        where: { type: 'INV' },
+        select: { id: true, rate: true }
+      })
+    ]);
+
+    const rateById = new Map(products.map((p) => [p.id, parseFloat(p.rate || 0)]));
+    const mappedDispatches = dispatches.map((d) => {
+      const destLabel = d.destinationType === 'GODOWN'
+        ? (d.toGodownName || 'Own Godown')
+        : `${d.customerName ? `${d.customerName} via ` : ''}${d.transporterName || 'Transporter'}${d.lrNumber ? ` (LR: ${d.lrNumber})` : ''}`;
+      return {
+        id: 100000 + d.id,
+        number: d.challanNo,
+        date: d.date,
+        vehicleId: null,
+        vehicle: d.vehicleNo ? { id: 0, no: d.vehicleNo, name: null } : null,
+        driverName: d.driverName || null,
+        remarks: d.remarks || `Factory Dispatch (${d.destinationType})`,
+        qty: d.totalCartons,
+        items: d.items.map((it) => {
+          const unitRate = rateById.get(it.productId) || 0;
+          return {
+            id: 100000 + it.id,
+            fromGodownId: d.fromGodownId,
+            toGodownId: d.toGodownId || 0,
+            fromGodown: { id: d.fromGodownId, name: d.fromGodownName },
+            toGodown: { id: d.toGodownId || 0, name: destLabel },
+            productId: it.productId,
+            product: it.productName,
+            qty: it.cartons,
+            rate: unitRate,
+            value: Number((it.cartons * unitRate).toFixed(2))
+          };
+        })
+      };
     });
-    res.json(transfers);
+
+    const combined = [...transfers, ...mappedDispatches].sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    );
+    res.json(combined);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1757,16 +1815,56 @@ app.post('/api/advances', async (req, res) => {
 });
 
 // Daily Production Routes
-const resolveProductionItems = async (tx, items, allowClientRates, preloadedRateMap = null) => {
-  let rateByName = preloadedRateMap;
-  if (!rateByName) {
+function normalizeWipDepartmentKey(roleOrCat) {
+  const s = String(roleOrCat || '').trim().toLowerCase();
+  if (!s) return '';
+  if (s.includes('pack') || s.includes('box')) return 'box_packing';
+  if (s.includes('tape')) return 'tape';
+  if (s.includes('chemical') || s.includes('dip')) return 'chemical';
+  if (s.includes('valayam') || s.includes('ring')) return 'valayam';
+  return s;
+}
+
+function buildWipRateLookup(wipProducts) {
+  const byDeptAndName = new Map();
+  const byNameOnly = new Map();
+  for (const p of wipProducts) {
+    const nameKey = String(p.name || '').trim().toLowerCase();
+    const deptKey = normalizeWipDepartmentKey(p.category);
+    const rate = parseFloat(p.rate || 0);
+    if (deptKey) {
+      byDeptAndName.set(`${deptKey}::${nameKey}`, rate);
+    }
+    if (!byNameOnly.has(nameKey) || rate > 0) {
+      byNameOnly.set(nameKey, rate);
+    }
+  }
+  return {
+    getRate(itemName, employeeRole) {
+      const nameKey = String(itemName || '').trim().toLowerCase();
+      const deptKey = normalizeWipDepartmentKey(employeeRole);
+      if (deptKey && byDeptAndName.has(`${deptKey}::${nameKey}`)) {
+        return byDeptAndName.get(`${deptKey}::${nameKey}`);
+      }
+      return byNameOnly.get(nameKey) || 0;
+    }
+  };
+}
+
+const resolveProductionItems = async (
+  tx,
+  items,
+  allowClientRates,
+  preloadedLookup = null,
+  employeeRole = null
+) => {
+  let lookup = preloadedLookup;
+  if (!lookup) {
     const wipProducts = await tx.product.findMany({
       where: { type: 'WIP' },
-      select: { name: true, rate: true }
+      select: { name: true, category: true, rate: true }
     });
-    rateByName = new Map(
-      wipProducts.map((p) => [String(p.name).trim().toLowerCase(), parseFloat(p.rate || 0)])
-    );
+    lookup = buildWipRateLookup(wipProducts);
   }
 
   let computedTotalAmount = 0;
@@ -1774,7 +1872,7 @@ const resolveProductionItems = async (tx, items, allowClientRates, preloadedRate
     .map((item) => {
       const quantity = parseInt(item.quantity || 0);
       const itemName = String(item.itemName || '').trim();
-      const serverRate = rateByName.get(itemName.toLowerCase()) || 0;
+      const serverRate = lookup.getRate(itemName, employeeRole);
       const clientRate = parseFloat(item.pieceRate || 0);
       const pieceRate = allowClientRates && clientRate > 0 ? clientRate : serverRate;
       const lineTotal = quantity * pieceRate;
@@ -1834,7 +1932,17 @@ app.post('/api/production/daily', async (req, res) => {
 
     const prodIsoDate = toIsoDateOnly(date);
     const record = await prisma.$transaction(async (tx) => {
-      const resolved = await resolveProductionItems(tx, items, allowClientRates);
+      const emp = await tx.employee.findUnique({
+        where: { id: parseInt(employeeId) },
+        select: { role: true }
+      });
+      const resolved = await resolveProductionItems(
+        tx,
+        items,
+        allowClientRates,
+        null,
+        emp?.role || null
+      );
 
       if (id) {
         const beforeRec = await tx.dailyProduction.findUnique({
@@ -1865,6 +1973,7 @@ app.post('/api/production/daily', async (req, res) => {
           beforeData: { items: beforeItems },
           afterData: { items: afterItems },
         });
+        await assertTapeProductionCoversPacked(tx);
         return updated;
       }
 
@@ -1894,7 +2003,7 @@ app.post('/api/production/daily', async (req, res) => {
 
     res.json(sanitizeProductionForRole(record, req));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(400).json({ error: err.message });
   }
 });
 
@@ -1915,16 +2024,22 @@ app.post('/api/production/daily/bulk', async (req, res) => {
       // Optimization: Preload WIP product rates once for the entire batch
       const wipProducts = await tx.product.findMany({
         where: { type: 'WIP' },
-        select: { name: true, rate: true }
+        select: { name: true, category: true, rate: true }
       });
-      const preloadedRateMap = new Map(
-        wipProducts.map((p) => [String(p.name).trim().toLowerCase(), parseFloat(p.rate || 0)])
-      );
+      const preloadedLookup = buildWipRateLookup(wipProducts);
 
       // Collect all valid employee IDs in the batch
       const empIds = entries
         .map((e) => parseInt(e.employeeId))
         .filter((id) => Boolean(id));
+
+      const batchEmployees = empIds.length
+        ? await tx.employee.findMany({
+            where: { id: { in: empIds } },
+            select: { id: true, role: true, name: true }
+          })
+        : [];
+      const roleByEmpId = new Map(batchEmployees.map((e) => [e.id, e.role]));
 
       // Optimization: Fetch existing day records (with items & employee for audit diff) in one query
       const allExisting = await tx.dailyProduction.findMany({
@@ -1950,7 +2065,13 @@ app.post('/api/production/daily/bulk', async (req, res) => {
         const empId = parseInt(entry.employeeId);
         if (!empId) continue;
 
-        const resolved = await resolveProductionItems(tx, entry.items, allowClientRates, preloadedRateMap);
+        const resolved = await resolveProductionItems(
+          tx,
+          entry.items,
+          allowClientRates,
+          preloadedLookup,
+          roleByEmpId.get(empId) || null
+        );
         const existingForDay = existingByEmpId.get(empId) || [];
         const beforeItems = simplifyProductionItems(
           existingForDay.flatMap((r) => r.items || [])
@@ -2031,6 +2152,7 @@ app.post('/api/production/daily/bulk', async (req, res) => {
           results.push(created);
         }
       }
+      await assertTapeProductionCoversPacked(tx);
       return results;
     });
 
@@ -2039,7 +2161,7 @@ app.post('/api/production/daily/bulk', async (req, res) => {
       records: savedRecords.map((r) => sanitizeProductionForRole(r, req))
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(400).json({ error: err.message });
   }
 });
 
@@ -2058,6 +2180,7 @@ app.delete('/api/production/daily/:id', async (req, res) => {
 
       const beforeItems = simplifyProductionItems(existing.items);
       await tx.dailyProduction.delete({ where: { id: recId } });
+      await assertTapeProductionCoversPacked(tx);
       await writeAuditLog(tx, req, {
         module: 'production',
         action: 'DELETE',
@@ -2072,7 +2195,7 @@ app.delete('/api/production/daily/:id', async (req, res) => {
     });
     res.json({ message: 'Daily production deleted' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(400).json({ error: err.message });
   }
 });
 
@@ -2146,7 +2269,7 @@ app.get('/api/production/aggregate', async (req, res) => {
     const start = getUtcDayBounds(startDate).start;
     const end = getUtcDayBounds(endDate).end;
 
-    const [details, wipProducts] = await Promise.all([
+    const [details, wipProducts, emp] = await Promise.all([
       prisma.dailyProduction.findMany({
         where: {
           employeeId: parseInt(employeeId),
@@ -2157,22 +2280,24 @@ app.get('/api/production/aggregate', async (req, res) => {
       }),
       prisma.product.findMany({
         where: { type: 'WIP' },
-        select: { name: true, rate: true }
+        select: { name: true, category: true, rate: true }
+      }),
+      prisma.employee.findUnique({
+        where: { id: parseInt(employeeId) },
+        select: { role: true }
       })
     ]);
 
-    const rateByName = new Map(
-      wipProducts.map((p) => [String(p.name).trim().toLowerCase(), parseFloat(p.rate || 0)])
-    );
+    const rateLookup = buildWipRateLookup(wipProducts);
 
-    // Fallback to current WIP product rate when pieceRate/totalAmount was recorded as 0
+    // Fallback to department-matched WIP product rate when pieceRate/totalAmount was recorded as 0
     let grandTotal = 0;
     const enrichedDetails = details.map((log) => {
       let logAmount = 0;
       const items = log.items.map((item) => {
         const storedRate = parseFloat(item.pieceRate || 0);
         const effectiveRate =
-          storedRate > 0 ? storedRate : rateByName.get(String(item.itemName).trim().toLowerCase()) || 0;
+          storedRate > 0 ? storedRate : rateLookup.getRate(item.itemName, emp?.role || null);
         const storedTotal = parseFloat(item.total || 0);
         const effectiveTotal = storedTotal > 0 ? storedTotal : item.quantity * effectiveRate;
         logAmount += effectiveTotal;
@@ -2804,13 +2929,12 @@ app.get('/api/sales-orders/approved', async (req, res) => {
         subtotal: null,
         items: order.items.map((item) => {
           const prod = item.productId ? productMap.get(item.productId) : null;
-          const alias = prod?.factoryAlias;
           return {
             ...item,
-            productId: alias ? alias.id : item.productId,
-            product: alias ? alias.name : item.product,
-            unit: alias ? alias.unit : (prod?.unit || null),
-            boxesPerCase: alias ? alias.boxesPerCase : (prod?.boxesPerCase || 1),
+            productId: prod ? prod.id : item.productId,
+            product: prod ? prod.name : item.product,
+            unit: prod?.unit || 'Case',
+            boxesPerCase: Math.max(1, parseInt(prod?.boxesPerCase || 1, 10)),
             rate: null,
             total: null
           };
@@ -2834,26 +2958,20 @@ app.get('/api/sales-orders/:id/factory-view', async (req, res) => {
     
     if (!order) return res.status(404).json({ error: 'Order not found' });
     
-    // Translate items
     const translatedItems = await Promise.all(order.items.map(async (item) => {
       if (!item.productId) return { ...item, rate: 0, total: 0 };
-      
       const prod = await prisma.product.findUnique({
-        where: { id: item.productId },
-        include: { factoryAlias: true }
+        where: { id: item.productId }
       });
-      
-      if (prod && prod.factoryAlias) {
-        return {
-          ...item,
-          productId: prod.factoryAlias.id,
-          product: prod.factoryAlias.name, // The physical box
-          rate: 0,
-          total: 0
-        };
-      }
-      
-      return { ...item, rate: 0, total: 0 };
+      return {
+        ...item,
+        productId: prod ? prod.id : item.productId,
+        product: prod ? prod.name : item.product,
+        unit: prod?.unit || 'Case',
+        boxesPerCase: Math.max(1, parseInt(prod?.boxesPerCase || 1, 10)),
+        rate: 0,
+        total: 0
+      };
     }));
     
     res.json({
@@ -2978,7 +3096,20 @@ async function ensureFactoryReadyGodown(tx) {
   return godown;
 }
 
-async function adjustStockLedgerCartons(tx, { godownId, productId, productName, deltaCartons }) {
+async function adjustStockLedgerCartons(
+  tx,
+  { godownId, productId, productName, deltaCartons, unitRate = null }
+) {
+  let resolvedRate = unitRate !== null ? parseFloat(unitRate || 0) : null;
+  if (resolvedRate === null && productId) {
+    const prod = await tx.product.findUnique({
+      where: { id: productId },
+      select: { rate: true }
+    });
+    resolvedRate = parseFloat(prod?.rate || 0);
+  }
+  const safeRate = Number.isFinite(resolvedRate) && resolvedRate > 0 ? resolvedRate : 0;
+
   const existing = await tx.stockLedger.findUnique({
     where: { godownId_product: { godownId, product: productName } }
   });
@@ -2987,10 +3118,16 @@ async function adjustStockLedgerCartons(tx, { godownId, productId, productName, 
     if (nextQty < 0) {
       throw new Error(`Insufficient stock for ${productName}. Available: ${existing.qty} cartons.`);
     }
+    const existingAvg = parseFloat(existing.avgRate || 0) || safeRate;
+    const effectiveUnitRate = deltaCartons >= 0 ? (safeRate || existingAvg) : (existingAvg || safeRate);
+    const nextValue = Math.max(0, parseFloat(existing.value || 0) + deltaCartons * effectiveUnitRate);
+    const nextAvg = nextQty > 0 ? nextValue / nextQty : 0;
     return tx.stockLedger.update({
       where: { id: existing.id },
       data: {
         qty: nextQty,
+        value: Number(nextValue.toFixed(2)),
+        avgRate: Number(nextAvg.toFixed(2)),
         productId: existing.productId || productId || null
       }
     });
@@ -2998,16 +3135,31 @@ async function adjustStockLedgerCartons(tx, { godownId, productId, productName, 
     if (deltaCartons < 0) {
       throw new Error(`Insufficient stock for ${productName}. Available: 0 cartons.`);
     }
+    const initValue = deltaCartons * safeRate;
     return tx.stockLedger.create({
       data: {
         godownId,
         productId: productId || null,
         product: productName,
         qty: deltaCartons,
-        value: 0,
-        avgRate: 0
+        value: Number(initValue.toFixed(2)),
+        avgRate: Number(safeRate.toFixed(2))
       }
     });
+  }
+}
+
+async function assertTapeProductionCoversPacked(tx) {
+  const { tapeWips, statsByWipId } = await computeTapeWipBalances(tx);
+  for (const wip of tapeWips) {
+    const st = statsByWipId.get(wip.id);
+    if (!st) continue;
+    const consumed = st.packedGood + st.damaged;
+    if (consumed > st.produced) {
+      throw new Error(
+        `Cannot reduce Tape production of "${wip.name}" to ${st.produced} units because ${consumed} units have already been packed into inner boxes. Reverse the packing entry first.`
+      );
+    }
   }
 }
 
@@ -3480,12 +3632,162 @@ app.post('/api/packing/master-cartons', async (req, res) => {
   }
 });
 
+app.post('/api/packing/opening-balance', requireAdmin, async (req, res) => {
+  try {
+    const { date, productId, looseBoxes, remarks } = req.body || {};
+    const prodId = parseInt(productId, 10);
+    const addQty = parseInt(looseBoxes, 10);
+    if (!Number.isFinite(prodId) || !Number.isFinite(addQty) || addQty <= 0) {
+      return res.status(400).json({ error: 'Select a finished box style and enter opening loose boxes (> 0).' });
+    }
+    const entryDate = date ? normalizeUtcDate(date) : normalizeUtcDate(new Date());
+    const isoDate = toIsoDateOnly(entryDate);
+
+    const result = await prisma.$transaction(async (tx) => {
+      const product = await tx.product.findUnique({ where: { id: prodId } });
+      if (!product) throw new Error('Finished box style not found.');
+      const boxesPerCase = Math.max(1, parseInt(product.boxesPerCase || 1, 10));
+
+      const prevBalance = await tx.packingBalance.upsert({
+        where: { productId: prodId },
+        update: {},
+        create: { productId: prodId, looseInnerBoxes: 0 }
+      });
+
+      const nextLoose = prevBalance.looseInnerBoxes + addQty;
+      await tx.packingBalance.update({
+        where: { productId: prodId },
+        data: { looseInnerBoxes: nextLoose }
+      });
+
+      const entry = await tx.packingEntry.create({
+        data: {
+          date: entryDate,
+          entryType: 'OPENING_LOOSE',
+          productId: prodId,
+          innerBoxesPacked: addQty,
+          damagedBoxes: 0,
+          boxesPerCase,
+          looseRemainingAfter: nextLoose,
+          remarks: remarks ? String(remarks).trim() : 'Opening floor loose inner boxes',
+          createdBy: req.user?.username || 'admin'
+        }
+      });
+
+      await writeAuditLog(tx, req, {
+        module: 'packing',
+        action: 'CREATE',
+        recordId: entry.id,
+        targetDate: isoDate,
+        summary: `Opening loose balance +${addQty} boxes added to ${product.name} — Loose balance: ${nextLoose} (does not affect Tape payroll)`,
+        beforeData: { productName: product.name, looseInnerBoxes: prevBalance.looseInnerBoxes },
+        afterData: { productName: product.name, entryType: 'OPENING_LOOSE', addedLooseBoxes: addQty, looseInnerBoxes: nextLoose }
+      });
+
+      return { entry, productName: product.name, looseRemainingAfter: nextLoose };
+    });
+
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/packing/entries/:id', async (req, res) => {
+  try {
+    const allowed = await canAccessModule(req, 'packing', 'add');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const entryId = parseInt(req.params.id, 10);
+    if (!Number.isFinite(entryId)) return res.status(400).json({ error: 'Invalid packing entry ID.' });
+
+    const result = await prisma.$transaction(async (tx) => {
+      const entry = await tx.packingEntry.findUnique({
+        where: { id: entryId },
+        include: { product: { include: { factoryAlias: true } } }
+      });
+      if (!entry) throw new Error('Packing entry not found.');
+
+      const prod = entry.product;
+      const balance = await tx.packingBalance.upsert({
+        where: { productId: entry.productId },
+        update: {},
+        create: { productId: entry.productId, looseInnerBoxes: 0 }
+      });
+
+      if (entry.entryType === 'MASTER_CARTON') {
+        const godown = entry.targetGodownId
+          ? await tx.godown.findUnique({ where: { id: entry.targetGodownId } })
+          : await ensureFactoryReadyGodown(tx);
+        if (!godown) throw new Error('Target godown not found to reverse Master Cartons.');
+
+        await adjustStockLedgerCartons(tx, {
+          godownId: godown.id,
+          productId: prod.id,
+          productName: prod.name,
+          deltaCartons: -entry.masterCartonsSealed
+        });
+
+        const nextLoose = balance.looseInnerBoxes + entry.innerBoxesConsumed;
+        await tx.packingBalance.update({
+          where: { productId: prod.id },
+          data: { looseInnerBoxes: nextLoose }
+        });
+
+        await tx.packingEntry.delete({ where: { id: entry.id } });
+
+        await writeAuditLog(tx, req, {
+          module: 'packing',
+          action: 'DELETE',
+          recordId: entry.id,
+          targetDate: toIsoDateOnly(entry.date),
+          summary: `Reversed ${entry.masterCartonsSealed} sealed Master Cartons of ${prod.name} from ${godown.name} (+${entry.innerBoxesConsumed} boxes restored to loose balance: ${nextLoose})`,
+          beforeData: { entryType: entry.entryType, productName: prod.name, masterCartonsSealed: entry.masterCartonsSealed, looseInnerBoxes: balance.looseInnerBoxes },
+          afterData: { productName: prod.name, looseInnerBoxes: nextLoose }
+        });
+
+        return { reversedId: entry.id, looseRemainingAfter: nextLoose };
+      } else {
+        // INNER_BOX or OPENING_LOOSE
+        if (balance.looseInnerBoxes < entry.innerBoxesPacked) {
+          throw new Error(
+            `Cannot reverse ${entry.innerBoxesPacked} inner boxes of ${prod.name} because some have already been sealed into Master Cartons (current loose balance: ${balance.looseInnerBoxes}). Reverse the Master Carton sealing entry first.`
+          );
+        }
+        const nextLoose = balance.looseInnerBoxes - entry.innerBoxesPacked;
+        await tx.packingBalance.update({
+          where: { productId: prod.id },
+          data: { looseInnerBoxes: nextLoose }
+        });
+
+        await tx.packingEntry.delete({ where: { id: entry.id } });
+
+        await writeAuditLog(tx, req, {
+          module: 'packing',
+          action: 'DELETE',
+          recordId: entry.id,
+          targetDate: toIsoDateOnly(entry.date),
+          summary: `Reversed ${entry.entryType === 'OPENING_LOOSE' ? 'Opening Loose' : 'Inner Packing'} of ${entry.innerBoxesPacked} boxes (${prod.name}) — Loose balance: ${nextLoose}`,
+          beforeData: { entryType: entry.entryType, productName: prod.name, innerBoxesPacked: entry.innerBoxesPacked, damagedBoxes: entry.damagedBoxes, looseInnerBoxes: balance.looseInnerBoxes },
+          afterData: { productName: prod.name, looseInnerBoxes: nextLoose }
+        });
+
+        return { reversedId: entry.id, looseRemainingAfter: nextLoose };
+      }
+    });
+
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 app.get('/api/factory-dispatches', async (req, res) => {
   try {
     const allowed = await canAccessModule(req, 'dispatch', 'view');
     if (!allowed) return res.status(403).json({ error: 'Access denied.' });
 
-    const [dispatches, godowns, transporters, vehicles, products, ledger] = await Promise.all([
+    const [dispatches, godowns, transporters, customers, vehicles, products, ledger] = await Promise.all([
       prisma.factoryDispatch.findMany({
         include: { items: true },
         orderBy: [{ date: 'desc' }, { id: 'desc' }],
@@ -3493,6 +3795,11 @@ app.get('/api/factory-dispatches', async (req, res) => {
       }),
       prisma.godown.findMany({ orderBy: { id: 'asc' } }),
       prisma.transporter.findMany({ where: { status: 'Active' }, orderBy: { name: 'asc' } }),
+      prisma.customer.findMany({
+        where: { status: 'Active' },
+        select: { id: true, name: true, city: true, state: true },
+        orderBy: { name: 'asc' }
+      }),
       prisma.vehicle.findMany({ orderBy: { no: 'asc' } }),
       prisma.product.findMany({
         where: { type: 'INV', status: 'Active' },
@@ -3525,6 +3832,7 @@ app.get('/api/factory-dispatches', async (req, res) => {
       dispatches,
       godowns: godowns.map((g) => ({ id: g.id, name: g.name })),
       transporters: transporters.map((t) => ({ id: t.id, name: t.name, city: t.city })),
+      customers: customers.map((c) => ({ id: c.id, name: c.name, city: c.city, state: c.state })),
       vehicles: vehicles.map((v) => ({ id: v.id, no: v.no, name: v.name, drivers: v.drivers || [] })),
       stockByGodown
     });
@@ -3545,6 +3853,7 @@ app.post('/api/factory-dispatches', async (req, res) => {
       toGodownId,
       transporterId,
       transporterName,
+      customerId,
       customerName,
       lrNumber,
       vehicleNo,
@@ -3576,6 +3885,7 @@ app.post('/api/factory-dispatches', async (req, res) => {
       let destGodown = null;
       let resolvedTransporterId = null;
       let resolvedTransporterName = null;
+      let resolvedCustomerName = null;
 
       if (cleanDestType === 'GODOWN') {
         const destId = parseInt(toGodownId, 10);
@@ -3585,6 +3895,22 @@ app.post('/api/factory-dispatches', async (req, res) => {
         destGodown = await tx.godown.findUnique({ where: { id: destId } });
         if (!destGodown) throw new Error('Destination godown not found.');
       } else {
+        if (customerId) {
+          const cust = await tx.customer.findUnique({
+            where: { id: parseInt(customerId, 10) },
+            select: { name: true, city: true }
+          });
+          if (cust) {
+            resolvedCustomerName = cust.city ? `${cust.name} (${cust.city})` : cust.name;
+          }
+        }
+        if (!resolvedCustomerName) {
+          resolvedCustomerName = String(customerName || '').trim();
+        }
+        if (!resolvedCustomerName) {
+          throw new Error('Consignee (Customer) is required for Transporter dispatch.');
+        }
+
         if (transporterId) {
           const t = await tx.transporter.findUnique({ where: { id: parseInt(transporterId, 10) } });
           if (t) {
@@ -3616,12 +3942,14 @@ app.post('/api/factory-dispatches', async (req, res) => {
 
         const boxesPerCase = Math.max(1, parseInt(prod.boxesPerCase || 1, 10));
         const rowBoxes = cartons * boxesPerCase;
+        const prodRate = parseFloat(prod.rate || 0);
 
         await adjustStockLedgerCartons(tx, {
           godownId: fromGodown.id,
           productId: prod.id,
           productName: prod.name,
-          deltaCartons: -cartons
+          deltaCartons: -cartons,
+          unitRate: prodRate
         });
 
         if (cleanDestType === 'GODOWN' && destGodown) {
@@ -3629,7 +3957,8 @@ app.post('/api/factory-dispatches', async (req, res) => {
             godownId: destGodown.id,
             productId: prod.id,
             productName: prod.name,
-            deltaCartons: cartons
+            deltaCartons: cartons,
+            unitRate: prodRate
           });
         }
 
@@ -3645,17 +3974,11 @@ app.post('/api/factory-dispatches', async (req, res) => {
         });
       }
 
-      // Generate sequential Challan No (DC-0001, DC-0002...)
-      const lastDispatch = await tx.factoryDispatch.findFirst({
-        orderBy: { id: 'desc' },
-        select: { id: true }
-      });
-      const nextNum = (lastDispatch?.id || 0) + 1;
-      const challanNo = `DC-${String(nextNum).padStart(4, '0')}`;
-
-      const dispatch = await tx.factoryDispatch.create({
+      // Collision-proof Challan No generated directly from auto-increment ID
+      const tempNo = `DC-TMP-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      const inserted = await tx.factoryDispatch.create({
         data: {
-          challanNo,
+          challanNo: tempNo,
           date: entryDate,
           destinationType: cleanDestType,
           fromGodownId: fromGodown.id,
@@ -3664,7 +3987,7 @@ app.post('/api/factory-dispatches', async (req, res) => {
           toGodownName: destGodown?.name || null,
           transporterId: resolvedTransporterId,
           transporterName: resolvedTransporterName,
-          customerName: customerName ? String(customerName).trim() : null,
+          customerName: resolvedCustomerName,
           lrNumber: lrNumber ? String(lrNumber).trim() : null,
           vehicleNo: vehicleNo ? String(vehicleNo).trim() : null,
           driverName: driverName ? String(driverName).trim() : null,
@@ -3673,13 +3996,19 @@ app.post('/api/factory-dispatches', async (req, res) => {
           totalBoxes,
           createdBy: req.user?.username || 'unknown',
           items: { create: resolvedItems }
-        },
+        }
+      });
+
+      const challanNo = `DC-${String(inserted.id).padStart(4, '0')}`;
+      const dispatch = await tx.factoryDispatch.update({
+        where: { id: inserted.id },
+        data: { challanNo },
         include: { items: true }
       });
 
       const destLabel = cleanDestType === 'GODOWN'
         ? `Godown: ${destGodown.name}`
-        : `Transporter: ${resolvedTransporterName}${lrNumber ? ` (LR: ${lrNumber})` : ''}`;
+        : `Consignee: ${resolvedCustomerName} via ${resolvedTransporterName}${lrNumber ? ` (LR: ${lrNumber})` : ''}`;
 
       await writeAuditLog(tx, req, {
         module: 'dispatch',
@@ -3691,6 +4020,7 @@ app.post('/api/factory-dispatches', async (req, res) => {
           challanNo,
           destinationType: cleanDestType,
           fromGodown: fromGodown.name,
+          consignee: resolvedCustomerName,
           destination: destLabel,
           vehicleNo: dispatch.vehicleNo,
           driverName: dispatch.driverName,
@@ -3704,6 +4034,67 @@ app.post('/api/factory-dispatches', async (req, res) => {
     });
 
     res.json(created);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/factory-dispatches/:id', async (req, res) => {
+  try {
+    const allowed = await canAccessModule(req, 'dispatch', 'add');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const dispatchId = parseInt(req.params.id, 10);
+    if (!Number.isFinite(dispatchId)) return res.status(400).json({ error: 'Invalid dispatch ID.' });
+
+    const reversed = await prisma.$transaction(async (tx) => {
+      const dispatch = await tx.factoryDispatch.findUnique({
+        where: { id: dispatchId },
+        include: { items: true }
+      });
+      if (!dispatch) throw new Error('Dispatch record not found.');
+
+      for (const item of dispatch.items) {
+        if (dispatch.destinationType === 'GODOWN' && dispatch.toGodownId) {
+          await adjustStockLedgerCartons(tx, {
+            godownId: dispatch.toGodownId,
+            productId: item.productId,
+            productName: item.productName,
+            deltaCartons: -item.cartons
+          });
+        }
+        await adjustStockLedgerCartons(tx, {
+          godownId: dispatch.fromGodownId,
+          productId: item.productId,
+          productName: item.productName,
+          deltaCartons: item.cartons
+        });
+      }
+
+      await tx.factoryDispatch.delete({ where: { id: dispatch.id } });
+
+      await writeAuditLog(tx, req, {
+        module: 'dispatch',
+        action: 'DELETE',
+        recordId: dispatch.id,
+        targetDate: toIsoDateOnly(dispatch.date),
+        summary: `Reversed ${dispatch.challanNo} (${dispatch.totalCartons} cartons restored to ${dispatch.fromGodownName})`,
+        beforeData: {
+          challanNo: dispatch.challanNo,
+          destinationType: dispatch.destinationType,
+          fromGodown: dispatch.fromGodownName,
+          toGodown: dispatch.toGodownName,
+          consignee: dispatch.customerName,
+          transporter: dispatch.transporterName,
+          totalCartons: dispatch.totalCartons
+        },
+        afterData: null
+      });
+
+      return { reversedId: dispatch.id, challanNo: dispatch.challanNo };
+    });
+
+    res.json(reversed);
   } catch (err) {
     res.status(400).json({ error: err.message });
   }

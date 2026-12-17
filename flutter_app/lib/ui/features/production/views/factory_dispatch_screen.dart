@@ -104,6 +104,33 @@ class _FactoryDispatchScreenState extends State<FactoryDispatchScreen>
     }
   }
 
+  Future<void> _confirmReverseDispatch(FactoryDispatchRecord record) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Reverse ${record.challanNo}?'),
+        content: Text(
+          'Cancel ${record.challanNo} and restore ${record.totalCartons} Master Cartons back to ${record.fromGodownName}?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-reverse-dispatch-btn'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: ErpTheme.dangerRose),
+            child: const Text('Reverse Dispatch'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await widget.viewModel.reverseDispatch(record);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isEmbedded = ErpShellScope.isEmbeddedShell(context);
@@ -354,12 +381,62 @@ class _FactoryDispatchScreenState extends State<FactoryDispatchScreen>
                     onChanged: vm.setToGodownId,
                   ),
                 ] else ...[
+                  // 1A. Consignee (Customer) — REQUIRED for Transporter Dispatch
+                  if (vm.customers.isNotEmpty) ...[
+                    DropdownButtonFormField<int?>(
+                      key: ValueKey(
+                        'consignee-dropdown-${vm.selectedCustomerId}',
+                      ),
+                      initialValue: vm.selectedCustomerId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Consignee (Customer) *',
+                      ),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text(
+                            '— Type Custom Consignee Below —',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        ...vm.customers.map(
+                          (c) => DropdownMenuItem<int?>(
+                            value: c.id,
+                            child: Text(
+                              c.displayLabel,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (val) {
+                        vm.setSelectedCustomerId(val);
+                        if (val != null) _customerCtrl.clear();
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  if (vm.selectedCustomerId == null) ...[
+                    TextField(
+                      key: const ValueKey('consignee-name-field'),
+                      controller: _customerCtrl,
+                      onChanged: vm.setCustomCustomerName,
+                      decoration: const InputDecoration(
+                        labelText: 'Consignee / Customer Name *',
+                        hintText: 'e.g. Sri Murugan Crackers (Chennai)',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+
+                  // 1B. Transporter — REQUIRED
                   if (vm.transporters.isNotEmpty) ...[
                     DropdownButtonFormField<int?>(
                       initialValue: vm.selectedTransporterId,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'Select Transporter',
+                        labelText: 'Through Transporter *',
                       ),
                       items: [
                         const DropdownMenuItem<int?>(
@@ -397,28 +474,13 @@ class _FactoryDispatchScreenState extends State<FactoryDispatchScreen>
                     ),
                     const SizedBox(height: 10),
                   ],
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _customerCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Party / Buyer Name',
-                            hintText: 'Optional',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _lrNumberCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'LR / Booking No',
-                            hintText: 'Optional',
-                          ),
-                        ),
-                      ),
-                    ],
+                  TextField(
+                    key: const ValueKey('dispatch-lr-field'),
+                    controller: _lrNumberCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'LR / Booking No',
+                      hintText: 'Optional',
+                    ),
                   ),
                 ],
                 const SizedBox(height: 10),
@@ -781,6 +843,19 @@ class _FactoryDispatchScreenState extends State<FactoryDispatchScreen>
                         ),
                         icon: const Icon(Icons.print_rounded, size: 16),
                         label: const Text('Gate Pass'),
+                      ),
+                      IconButton(
+                        key: ValueKey('reverse-dispatch-${d.challanNo}'),
+                        tooltip: 'Reverse / Cancel Dispatch',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: vm.isSubmitting
+                            ? null
+                            : () => _confirmReverseDispatch(d),
+                        icon: const Icon(
+                          Icons.undo_rounded,
+                          size: 18,
+                          color: ErpTheme.dangerRose,
+                        ),
                       ),
                     ],
                   ),

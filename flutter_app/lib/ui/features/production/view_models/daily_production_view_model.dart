@@ -219,11 +219,12 @@ class DailyProductionViewModel extends ChangeNotifier {
     }).toList();
   }
 
-  /// Canonical factory roles in fixed sequence: Tape, Chemical, Valayam Contract.
+  /// Canonical factory roles in fixed sequence: Tape, Chemical, Valayam Contract, Box Packing.
   static const List<String> canonicalFixedRoles = [
     'Tape',
     'Chemical',
     'Valayam Contract',
+    'Box Packing',
   ];
 
   /// Natural numeric comparator so "400 COUNT" < "600 COUNT" < "700 COUNT" < "800 COUNT" < "1000 COUNT".

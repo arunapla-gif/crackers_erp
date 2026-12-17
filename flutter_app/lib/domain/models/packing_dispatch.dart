@@ -34,6 +34,32 @@ class DispatchTransporterRef {
   }
 }
 
+class DispatchCustomerRef {
+  const DispatchCustomerRef({
+    required this.id,
+    required this.name,
+    this.city,
+    this.state,
+  });
+
+  final int id;
+  final String name;
+  final String? city;
+  final String? state;
+
+  String get displayLabel =>
+      city != null && city!.isNotEmpty ? '$name ($city)' : name;
+
+  factory DispatchCustomerRef.fromJson(Map<String, dynamic> json) {
+    return DispatchCustomerRef(
+      id: parseInt(json['id']),
+      name: (json['name'] ?? '').toString(),
+      city: parseOptionalString(json['city']),
+      state: parseOptionalString(json['state']),
+    );
+  }
+}
+
 class DispatchVehicleRef {
   const DispatchVehicleRef({
     required this.id,
@@ -274,6 +300,7 @@ class PackingEntryRecord {
   final DateTime createdAt;
 
   bool get isMasterCarton => entryType.toUpperCase() == 'MASTER_CARTON';
+  bool get isOpeningLoose => entryType.toUpperCase() == 'OPENING_LOOSE';
 
   factory PackingEntryRecord.fromJson(Map<String, dynamic> json) {
     return PackingEntryRecord(
@@ -467,9 +494,12 @@ class FactoryDispatchRecord {
 
   bool get isOwnGodown => destinationType.toUpperCase() == 'GODOWN';
 
-  String get destinationDisplay => isOwnGodown
-      ? (toGodownName ?? 'Own Godown')
-      : (transporterName ?? 'Transporter');
+  String get destinationDisplay {
+    if (isOwnGodown) return toGodownName ?? 'Own Godown';
+    final cust = (customerName ?? '').trim();
+    final trans = (transporterName ?? 'Transporter').trim();
+    return cust.isNotEmpty ? '$cust via $trans' : trans;
+  }
 
   factory FactoryDispatchRecord.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'] is List
@@ -512,6 +542,7 @@ class FactoryDispatchOverview {
     required this.dispatches,
     required this.godowns,
     required this.transporters,
+    required this.customers,
     required this.vehicles,
     required this.stockByGodown,
   });
@@ -519,6 +550,7 @@ class FactoryDispatchOverview {
   final List<FactoryDispatchRecord> dispatches;
   final List<PackingGodownRef> godowns;
   final List<DispatchTransporterRef> transporters;
+  final List<DispatchCustomerRef> customers;
   final List<DispatchVehicleRef> vehicles;
   final Map<int, List<DispatchStockItem>> stockByGodown;
 
@@ -536,6 +568,9 @@ class FactoryDispatchOverview {
         : const <dynamic>[];
     final rawTransporters = json['transporters'] is List
         ? json['transporters'] as List<dynamic>
+        : const <dynamic>[];
+    final rawCustomers = json['customers'] is List
+        ? json['customers'] as List<dynamic>
         : const <dynamic>[];
     final rawVehicles = json['vehicles'] is List
         ? json['vehicles'] as List<dynamic>
@@ -573,6 +608,12 @@ class FactoryDispatchOverview {
           .map(
             (e) =>
                 DispatchTransporterRef.fromJson(Map<String, dynamic>.from(e)),
+          )
+          .toList(),
+      customers: rawCustomers
+          .whereType<Map<dynamic, dynamic>>()
+          .map(
+            (e) => DispatchCustomerRef.fromJson(Map<String, dynamic>.from(e)),
           )
           .toList(),
       vehicles: rawVehicles
