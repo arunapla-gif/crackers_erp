@@ -816,9 +816,42 @@ class FakeApiClient implements ApiClient {
 
   @override
   Future<Map<String, dynamic>> saveGodown(Map<String, dynamic> payload) async {
-    final created = {'id': godownsData.length + 10, ...payload};
+    final cleanName = (payload['name'] ?? '').toString().trim();
+    final id = payload['id'] is int ? payload['id'] as int : 0;
+    if (id > 0) {
+      final idx = godownsData.indexWhere((g) => g['id'] == id);
+      if (idx != -1) {
+        final updated = {...godownsData[idx], ...payload, 'name': cleanName};
+        godownsData[idx] = updated;
+        return updated;
+      }
+    }
+    final created = {
+      'id': godownsData.length + 10,
+      'status': 'Active',
+      ...payload,
+      'name': cleanName,
+    };
     godownsData.add(created);
     return created;
+  }
+
+  @override
+  Future<Map<String, dynamic>> toggleGodownStatus(
+    int id,
+    String status,
+  ) async {
+    final idx = godownsData.indexWhere((g) => g['id'] == id);
+    if (idx != -1) {
+      godownsData[idx] = {...godownsData[idx], 'status': status};
+      return godownsData[idx];
+    }
+    return {'id': id, 'name': '', 'status': status};
+  }
+
+  @override
+  Future<void> deleteGodown(int id) async {
+    godownsData.removeWhere((g) => g['id'] == id);
   }
 
   @override

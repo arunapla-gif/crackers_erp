@@ -88,7 +88,9 @@ class _GodownMasterScreenState extends State<GodownMasterScreen> {
                           const SizedBox(height: 12),
                         ],
                         MasterFormCard(
-                          title: 'Godown Master',
+                          title: vm.isEditing
+                              ? 'Editing: ${vm.editingOriginalName ?? ''}'
+                              : 'Create Godown',
                           accentColor: ErpTheme.godownTeal,
                           child: ErpResponsiveFormGrid(
                             minItemWidth: 260,
@@ -98,7 +100,7 @@ class _GodownMasterScreenState extends State<GodownMasterScreen> {
                                 decoration: const InputDecoration(
                                   labelText: 'Godown Name *',
                                   hintText:
-                                      'Eg: Main Godown / Fancy Items Godown',
+                                      'Eg: Main Godown / Factory RM Store',
                                 ),
                                 onChanged: vm.setName,
                               ),
@@ -107,7 +109,7 @@ class _GodownMasterScreenState extends State<GodownMasterScreen> {
                                 runSpacing: 8,
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  if (vm.editingId != null)
+                                  if (vm.isEditing)
                                     OutlinedButton(
                                       onPressed:
                                           vm.isSaving ? null : vm.clearForm,
@@ -129,7 +131,11 @@ class _GodownMasterScreenState extends State<GodownMasterScreen> {
                                             ),
                                           )
                                         : const Icon(Icons.save_rounded),
-                                    label: const Text('Save Godown'),
+                                    label: Text(
+                                      vm.isEditing
+                                          ? 'Update Godown'
+                                          : 'Save Godown',
+                                    ),
                                   ),
                                 ],
                               ),
@@ -149,6 +155,10 @@ class _GodownMasterScreenState extends State<GodownMasterScreen> {
                                 )
                               : Column(
                                   children: vm.godowns.map((g) {
+                                    final isEditingThis = vm.editingId == g.id;
+                                    final stockText = g.stockLines > 0
+                                        ? '${g.stockLines} item${g.stockLines == 1 ? '' : 's'} • ${g.totalQty} qty'
+                                        : 'Empty';
                                     return Container(
                                       margin: const EdgeInsets.only(bottom: 8),
                                       padding: const EdgeInsets.symmetric(
@@ -156,33 +166,153 @@ class _GodownMasterScreenState extends State<GodownMasterScreen> {
                                         vertical: 10,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: ErpTheme.slate50,
+                                        color: isEditingThis
+                                            ? ErpTheme.godownTealSoft
+                                            : ErpTheme.slate50,
                                         borderRadius: BorderRadius.circular(14),
                                         border: Border.all(
-                                          color: ErpTheme.slate200,
+                                          color: isEditingThis
+                                              ? ErpTheme.godownTeal
+                                              : ErpTheme.slate200,
                                         ),
                                       ),
-                                      child: Row(
+                                      child: Wrap(
+                                        spacing: 10,
+                                        runSpacing: 8,
+                                        alignment:
+                                            WrapAlignment.spaceBetween,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
                                         children: [
-                                          const Icon(
-                                            Icons.warehouse_rounded,
-                                            color: ErpTheme.godownTeal,
-                                            size: 20,
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Text(
-                                              g.name,
-                                              style: const TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w800,
-                                                color: ErpTheme.slate800,
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.warehouse_rounded,
+                                                color: g.isActive
+                                                    ? ErpTheme.godownTeal
+                                                    : ErpTheme.slate400,
+                                                size: 20,
                                               ),
-                                            ),
+                                              const SizedBox(width: 10),
+                                              Flexible(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      g.name,
+                                                      style: TextStyle(
+                                                        fontSize: 15,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color: g.isActive
+                                                            ? ErpTheme.slate800
+                                                            : ErpTheme.slate500,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 3),
+                                                    Wrap(
+                                                      spacing: 6,
+                                                      runSpacing: 4,
+                                                      children: [
+                                                        ErpBadge(
+                                                          label: g.isActive
+                                                              ? 'Active'
+                                                              : 'Inactive',
+                                                          backgroundColor: g
+                                                                  .isActive
+                                                              ? ErpTheme
+                                                                  .ordersEmeraldSoft
+                                                              : ErpTheme
+                                                                  .slate100,
+                                                          foregroundColor: g
+                                                                  .isActive
+                                                              ? ErpTheme
+                                                                  .ordersEmerald
+                                                              : ErpTheme
+                                                                  .slate500,
+                                                        ),
+                                                        ErpBadge(
+                                                          label: stockText,
+                                                          backgroundColor:
+                                                              ErpTheme.slate100,
+                                                          foregroundColor:
+                                                              ErpTheme.slate700,
+                                                        ),
+                                                        if (g.isSystemProtected)
+                                                          const ErpBadge(
+                                                            label:
+                                                                'System Default',
+                                                            backgroundColor:
+                                                                ErpTheme
+                                                                    .godownTealSoft,
+                                                            foregroundColor:
+                                                                ErpTheme
+                                                                    .godownTealDark,
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
                                           ),
-                                          OutlinedButton(
-                                            onPressed: () => vm.editGodown(g),
-                                            child: const Text('Edit'),
+                                          Wrap(
+                                            spacing: 6,
+                                            runSpacing: 6,
+                                            children: [
+                                              if (!g.isSystemProtected)
+                                                OutlinedButton(
+                                                  onPressed: vm.isSaving
+                                                      ? null
+                                                      : () => vm.editGodown(g),
+                                                  child: const Text('Edit'),
+                                                ),
+                                              if (!g.isSystemProtected)
+                                                OutlinedButton(
+                                                  onPressed: vm.isSaving
+                                                      ? null
+                                                      : () =>
+                                                          vm.toggleStatus(g),
+                                                  child: Text(
+                                                    g.isActive
+                                                        ? 'Deactivate'
+                                                        : 'Activate',
+                                                  ),
+                                                ),
+                                              if (g.canDelete)
+                                                IconButton(
+                                                  tooltip:
+                                                      'Delete unused godown',
+                                                  onPressed: vm.isSaving
+                                                      ? null
+                                                      : () async {
+                                                          final ok =
+                                                              await showErpConfirmDialog(
+                                                            context: context,
+                                                            title:
+                                                                'Delete Godown?',
+                                                            message:
+                                                                'Delete unused godown "${g.name}" permanently?',
+                                                            confirmLabel:
+                                                                'Delete',
+                                                            destructive: true,
+                                                          );
+                                                          if (ok && mounted) {
+                                                            await vm
+                                                                .deleteGodown(
+                                                              g,
+                                                            );
+                                                          }
+                                                        },
+                                                  icon: const Icon(
+                                                    Icons
+                                                        .delete_outline_rounded,
+                                                    color: ErpTheme.dangerRose,
+                                                  ),
+                                                ),
+                                            ],
                                           ),
                                         ],
                                       ),

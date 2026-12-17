@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:crackers_erp/data/repositories/admin_repository.dart';
@@ -9,6 +10,8 @@ import 'package:crackers_erp/ui/features/admin/view_models/company_profile_view_
 import 'package:crackers_erp/ui/features/admin/view_models/eway_bill_report_view_model.dart';
 import 'package:crackers_erp/ui/features/admin/view_models/user_master_view_model.dart';
 import 'package:crackers_erp/ui/features/legacy/view_models/legacy_view_model.dart';
+import 'package:crackers_erp/ui/features/masters/view_models/godown_master_view_model.dart';
+import 'package:crackers_erp/ui/features/masters/views/godown_master_screen.dart';
 
 import '../../support/fakes.dart';
 
@@ -315,6 +318,86 @@ void main() {
         vm.workItemsFor(55).first['ProductName'],
         equals('12cm Box Packing'),
       );
+    });
+  });
+
+  group('GodownMasterViewModel & Screen', () {
+    test('renames existing godown by ID without duplicating, blocks case/space duplicates, toggles status & deletes unused', () async {
+      final api = FakeApiClient(
+        godowns: [
+          {'id': 1, 'name': 'Factory Ready Stock', 'status': 'Active', 'isProtected': true},
+          {'id': 2, 'name': 'Sivakasi Godown', 'status': 'Active', 'stockLines': 5, 'totalQty': 4820},
+          {'id': 5, 'name': 'Factory', 'status': 'Active', 'canDelete': true},
+        ],
+      );
+      final vm = GodownMasterViewModel(
+        masterRepository: MasterRepository(apiClient: api),
+      );
+      addTearDown(vm.dispose);
+
+      await vm.initialize();
+      expect(vm.godowns.length, equals(3));
+
+      // Duplicate check (case + extra space insensitive)
+      vm.setName('  sivakasi   godown ');
+      expect(await vm.saveGodown(), isFalse);
+      expect(vm.errorMessage, contains('already exists'));
+
+      // Rename id=5 in place (does NOT create a 4th godown)
+      final factoryGodown = vm.godowns.firstWhere((g) => g.id == 5);
+      vm.editGodown(factoryGodown);
+      vm.setName('Factory RM Store');
+      expect(await vm.saveGodown(), isTrue);
+      expect(vm.godowns.length, equals(3));
+      expect(
+        vm.godowns.firstWhere((g) => g.id == 5).name,
+        equals('Factory RM Store'),
+      );
+
+      // Toggle status & delete unused
+      final renamed = vm.godowns.firstWhere((g) => g.id == 5);
+      expect(await vm.toggleStatus(renamed), isTrue);
+      expect(vm.godowns.firstWhere((g) => g.id == 5).isActive, isFalse);
+
+      expect(await vm.deleteGodown(renamed), isTrue);
+      expect(vm.godowns.length, equals(2));
+    });
+
+    testWidgets('renders GodownMasterScreen cleanly at 390x844 with editing state and badges', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final api = FakeApiClient(
+        godowns: [
+          {'id': 1, 'name': 'Factory Ready Stock', 'status': 'Active', 'isProtected': true},
+          {'id': 2, 'name': 'Sivakasi Godown', 'status': 'Active', 'stockLines': 5, 'totalQty': 4820},
+          {'id': 5, 'name': 'Factory RM Store', 'status': 'Active', 'canDelete': true},
+        ],
+      );
+      final vm = GodownMasterViewModel(
+        masterRepository: MasterRepository(apiClient: api),
+      );
+      addTearDown(vm.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(home: GodownMasterScreen(viewModel: vm)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('System Default'), findsOneWidget);
+      expect(find.text('5 items • 4820 qty'), findsOneWidget);
+      expect(find.text('Save Godown'), findsOneWidget);
+
+      vm.editGodown(vm.godowns.firstWhere((g) => g.id == 5));
+      await tester.pumpAndSettle();
+
+      expect(find.text('EDITING: FACTORY RM STORE'), findsOneWidget);
+      expect(find.text('Update Godown'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

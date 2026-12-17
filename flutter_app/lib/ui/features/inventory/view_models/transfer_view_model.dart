@@ -251,7 +251,7 @@ class TransferViewModel extends ChangeNotifier {
         _inventoryRepository.fetchStockLedger(),
       ]);
       _products = results[0] as List<Product>;
-      _godowns = results[1] as List<Godown>;
+      _godowns = (results[1] as List<Godown>).where((g) => g.isActive).toList();
       _vehicles = results[2] as List<Vehicle>;
       _stockLedger = results[3] as List<StockLedgerEntry>;
     } on ApiException catch (e) {

@@ -16,6 +16,7 @@ class GodownMasterViewModel extends ChangeNotifier {
   String? _errorMessage;
   String? _successMessage;
   int? _editingId;
+  String? _editingOriginalName;
   String _name = '';
 
   List<Godown> get godowns => _godowns;
@@ -24,6 +25,8 @@ class GodownMasterViewModel extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   String? get successMessage => _successMessage;
   int? get editingId => _editingId;
+  String? get editingOriginalName => _editingOriginalName;
+  bool get isEditing => _editingId != null;
   String get name => _name;
 
   Future<void> initialize() async {
@@ -47,6 +50,7 @@ class GodownMasterViewModel extends ChangeNotifier {
 
   void editGodown(Godown godown) {
     _editingId = godown.id;
+    _editingOriginalName = godown.name;
     _name = godown.name;
     _errorMessage = null;
     _successMessage = null;
@@ -55,6 +59,7 @@ class GodownMasterViewModel extends ChangeNotifier {
 
   void clearForm() {
     _editingId = null;
+    _editingOriginalName = null;
     _name = '';
     _errorMessage = null;
     _successMessage = null;
@@ -68,8 +73,21 @@ class GodownMasterViewModel extends ChangeNotifier {
   }
 
   Future<bool> saveGodown() async {
-    if (_name.trim().isEmpty) {
+    final normalized = _name.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (normalized.isEmpty) {
       _errorMessage = 'Godown name is required.';
+      notifyListeners();
+      return false;
+    }
+
+    final duplicate = _godowns.any(
+      (g) =>
+          g.id != _editingId &&
+          g.name.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase() ==
+              normalized.toLowerCase(),
+    );
+    if (duplicate) {
+      _errorMessage = 'Godown "$normalized" already exists.';
       notifyListeners();
       return false;
     }
@@ -78,13 +96,58 @@ class GodownMasterViewModel extends ChangeNotifier {
     _errorMessage = null;
     _successMessage = null;
     notifyListeners();
+    final wasEditing = _editingId != null;
     try {
       final saved = await _masterRepo.saveGodown(
-        Godown(id: _editingId ?? 0, name: _name.trim()),
+        Godown(id: _editingId ?? 0, name: normalized),
       );
       clearForm();
       _godowns = await _masterRepo.fetchGodowns();
-      _successMessage = 'Godown "${saved.name}" saved successfully!';
+      _successMessage = wasEditing
+          ? 'Godown updated to "${saved.name}".'
+          : 'Godown "${saved.name}" created successfully!';
+      return true;
+    } catch (e) {
+      _errorMessage = e is ApiException ? e.message : e.toString();
+      return false;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> toggleStatus(Godown godown) async {
+    final nextStatus = godown.isActive ? 'Inactive' : 'Active';
+    _isSaving = true;
+    _errorMessage = null;
+    _successMessage = null;
+    notifyListeners();
+    try {
+      await _masterRepo.toggleGodownStatus(godown.id, nextStatus);
+      _godowns = await _masterRepo.fetchGodowns();
+      _successMessage = 'Godown "${godown.name}" marked $nextStatus.';
+      return true;
+    } catch (e) {
+      _errorMessage = e is ApiException ? e.message : e.toString();
+      return false;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> deleteGodown(Godown godown) async {
+    _isSaving = true;
+    _errorMessage = null;
+    _successMessage = null;
+    notifyListeners();
+    try {
+      await _masterRepo.deleteGodown(godown.id);
+      if (_editingId == godown.id) {
+        clearForm();
+      }
+      _godowns = await _masterRepo.fetchGodowns();
+      _successMessage = 'Deleted unused godown "${godown.name}".';
       return true;
     } catch (e) {
       _errorMessage = e is ApiException ? e.message : e.toString();

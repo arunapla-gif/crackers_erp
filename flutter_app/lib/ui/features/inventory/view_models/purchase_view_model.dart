@@ -181,7 +181,7 @@ class PurchaseViewModel extends ChangeNotifier {
 
       final allProducts = results[0] as List<Product>;
       _rawMaterials = allProducts.where((p) => p.isRm).toList();
-      _godowns = results[1] as List<Godown>;
+      _godowns = (results[1] as List<Godown>).where((g) => g.isActive).toList();
       _suppliers = results[2] as List<Supplier>;
       _history = results[3] as List<PurchaseRecord>;
     } on ApiException catch (e) {

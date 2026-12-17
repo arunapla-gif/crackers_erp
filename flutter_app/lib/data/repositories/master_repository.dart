@@ -151,6 +151,15 @@ class MasterRepository {
     return Godown.fromJson(raw);
   }
 
+  Future<Godown> toggleGodownStatus(int id, String status) async {
+    final raw = await _apiClient.toggleGodownStatus(id, status);
+    return Godown.fromJson(raw);
+  }
+
+  Future<void> deleteGodown(int id) {
+    return _apiClient.deleteGodown(id);
+  }
+
   Future<GstinDetails> verifyGstin(String gstin) async {
     final raw = await _apiClient.verifyGstin(gstin);
     return GstinDetails.fromJson(raw);

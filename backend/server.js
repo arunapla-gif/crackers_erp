@@ -780,10 +780,62 @@ app.get('/api/system-credentials', requireAdmin, async (req, res) => {
 });
 
 // Godowns Routes
+function normalizeGodownName(rawName) {
+  return String(rawName || '').trim().replace(/\s+/g, ' ');
+}
+
+function isProtectedGodownName(name) {
+  return normalizeGodownName(name).toLowerCase() === 'factory ready stock';
+}
+
 app.get('/api/godowns', async (req, res) => {
   try {
-    const godowns = await prisma.godown.findMany({ orderBy: { name: 'asc' } });
-    res.json(godowns);
+    const activeOnly = String(req.query.active || '') === '1';
+    const [godowns, ledgerRows, purchaseCounts, trfFromCounts, trfToCounts, dispFromCounts, dispToCounts, packCounts] = await Promise.all([
+      prisma.godown.findMany({
+        where: activeOnly ? { status: 'Active' } : undefined,
+        orderBy: { name: 'asc' }
+      }),
+      prisma.stockLedger.groupBy({
+        by: ['godownId'],
+        where: { qty: { not: 0 } },
+        _count: { _all: true },
+        _sum: { qty: true }
+      }),
+      prisma.purchaseItem.groupBy({ by: ['godownId'], _count: { _all: true } }),
+      prisma.stockTransferItem.groupBy({ by: ['fromGodownId'], _count: { _all: true } }),
+      prisma.stockTransferItem.groupBy({ by: ['toGodownId'], _count: { _all: true } }),
+      prisma.factoryDispatch.groupBy({ by: ['fromGodownId'], _count: { _all: true } }),
+      prisma.factoryDispatch.groupBy({ by: ['toGodownId'], where: { toGodownId: { not: null } }, _count: { _all: true } }),
+      prisma.packingEntry.groupBy({ by: ['targetGodownId'], where: { targetGodownId: { not: null } }, _count: { _all: true } })
+    ]);
+
+    const stockByGodown = new Map(
+      ledgerRows.map((r) => [r.godownId, { lines: r._count._all || 0, qty: Number(r._sum.qty || 0) }])
+    );
+    const usedIds = new Set([
+      ...purchaseCounts.map((r) => r.godownId),
+      ...trfFromCounts.map((r) => r.fromGodownId),
+      ...trfToCounts.map((r) => r.toGodownId),
+      ...dispFromCounts.map((r) => r.fromGodownId),
+      ...dispToCounts.map((r) => r.toGodownId),
+      ...packCounts.map((r) => r.targetGodownId),
+    ]);
+
+    res.json(
+      godowns.map((g) => {
+        const stock = stockByGodown.get(g.id) || { lines: 0, qty: 0 };
+        const isProtected = isProtectedGodownName(g.name);
+        const hasHistory = usedIds.has(g.id) || stock.lines > 0 || stock.qty !== 0;
+        return {
+          ...g,
+          stockLines: stock.lines,
+          totalQty: stock.qty,
+          isProtected,
+          canDelete: !isProtected && !hasHistory
+        };
+      })
+    );
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -791,15 +843,162 @@ app.get('/api/godowns', async (req, res) => {
 
 app.post('/api/godowns', async (req, res) => {
   try {
-    const { name } = req.body;
-    const godown = await prisma.godown.upsert({
-      where: { name },
-      update: { name },
-      create: { name }
+    const { id, name, status } = req.body || {};
+    const parsedId = id ? parseInt(id, 10) : 0;
+    const allowed = await canAccessModule(req, 'godowns', parsedId > 0 ? 'edit' : 'add');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const cleanName = normalizeGodownName(name);
+    if (!cleanName) {
+      return res.status(400).json({ error: 'Godown name is required.' });
+    }
+
+    const duplicate = await prisma.godown.findFirst({
+      where: {
+        name: { equals: cleanName, mode: 'insensitive' },
+        ...(parsedId > 0 ? { id: { not: parsedId } } : {})
+      }
     });
+    if (duplicate) {
+      return res.status(400).json({ error: `Godown "${duplicate.name}" already exists.` });
+    }
+
+    const godown = await prisma.$transaction(async (tx) => {
+      if (parsedId > 0) {
+        const existing = await tx.godown.findUnique({ where: { id: parsedId } });
+        if (!existing) {
+          throw new Error('Godown not found.');
+        }
+        if (isProtectedGodownName(existing.name) && !isProtectedGodownName(cleanName)) {
+          throw new Error('"Factory Ready Stock" is the system finished-goods godown and cannot be renamed.');
+        }
+        const nextStatus = status === 'Inactive' ? 'Inactive' : (status === 'Active' ? 'Active' : existing.status);
+        const updated = await tx.godown.update({
+          where: { id: parsedId },
+          data: { name: cleanName, status: nextStatus }
+        });
+        await writeAuditLog(tx, req, {
+          module: 'Godown',
+          action: 'UPDATE',
+          recordId: updated.id,
+          summary: existing.name !== updated.name
+            ? `Renamed godown "${existing.name}" to "${updated.name}"`
+            : `Updated godown "${updated.name}"`,
+          beforeData: { id: existing.id, name: existing.name, status: existing.status },
+          afterData: { id: updated.id, name: updated.name, status: updated.status }
+        });
+        return updated;
+      }
+
+      const created = await tx.godown.create({
+        data: { name: cleanName, status: status === 'Inactive' ? 'Inactive' : 'Active' }
+      });
+      await writeAuditLog(tx, req, {
+        module: 'Godown',
+        action: 'CREATE',
+        recordId: created.id,
+        summary: `Created godown "${created.name}"`,
+        afterData: { id: created.id, name: created.name, status: created.status }
+      });
+      return created;
+    });
+
     res.json(godown);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    const code = err.message === 'Godown not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
+  }
+});
+
+app.post('/api/godowns/:id/status', async (req, res) => {
+  try {
+    const allowed = await canAccessModule(req, 'godowns', 'edit');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const godownId = parseInt(req.params.id, 10);
+    const nextStatus = req.body?.status === 'Inactive' ? 'Inactive' : 'Active';
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const existing = await tx.godown.findUnique({ where: { id: godownId } });
+      if (!existing) throw new Error('Godown not found.');
+      if (isProtectedGodownName(existing.name) && nextStatus === 'Inactive') {
+        throw new Error('"Factory Ready Stock" cannot be deactivated.');
+      }
+      if (nextStatus === 'Inactive') {
+        const stockAgg = await tx.stockLedger.aggregate({
+          where: { godownId, qty: { not: 0 } },
+          _sum: { qty: true },
+          _count: { _all: true }
+        });
+        if ((stockAgg._count._all || 0) > 0) {
+          throw new Error(`Cannot deactivate "${existing.name}" while it holds stock (${stockAgg._sum.qty || 0} qty). Transfer stock out first.`);
+        }
+      }
+      if (existing.status === nextStatus) return existing;
+
+      const saved = await tx.godown.update({
+        where: { id: godownId },
+        data: { status: nextStatus }
+      });
+      await writeAuditLog(tx, req, {
+        module: 'Godown',
+        action: 'UPDATE',
+        recordId: saved.id,
+        summary: `Marked godown "${saved.name}" as ${nextStatus}`,
+        beforeData: { id: existing.id, name: existing.name, status: existing.status },
+        afterData: { id: saved.id, name: saved.name, status: saved.status }
+      });
+      return saved;
+    });
+
+    res.json(updated);
+  } catch (err) {
+    const code = err.message === 'Godown not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
+  }
+});
+
+app.delete('/api/godowns/:id', async (req, res) => {
+  try {
+    const allowed = await canAccessModule(req, 'godowns', 'delete');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const godownId = parseInt(req.params.id, 10);
+    await prisma.$transaction(async (tx) => {
+      const existing = await tx.godown.findUnique({ where: { id: godownId } });
+      if (!existing) throw new Error('Godown not found.');
+      if (isProtectedGodownName(existing.name)) {
+        throw new Error('"Factory Ready Stock" cannot be deleted.');
+      }
+
+      const [stockNonZero, purCount, trfFrom, trfTo, dispFrom, dispTo, packCount] = await Promise.all([
+        tx.stockLedger.count({ where: { godownId, qty: { not: 0 } } }),
+        tx.purchaseItem.count({ where: { godownId } }),
+        tx.stockTransferItem.count({ where: { fromGodownId: godownId } }),
+        tx.stockTransferItem.count({ where: { toGodownId: godownId } }),
+        tx.factoryDispatch.count({ where: { fromGodownId: godownId } }),
+        tx.factoryDispatch.count({ where: { toGodownId: godownId } }),
+        tx.packingEntry.count({ where: { targetGodownId: godownId } })
+      ]);
+      if (stockNonZero + purCount + trfFrom + trfTo + dispFrom + dispTo + packCount > 0) {
+        throw new Error(`Cannot delete "${existing.name}" because it has stock or transaction history. Deactivate it instead.`);
+      }
+
+      await tx.stockLedger.deleteMany({ where: { godownId } });
+      await tx.godown.delete({ where: { id: godownId } });
+      await writeAuditLog(tx, req, {
+        module: 'Godown',
+        action: 'DELETE',
+        recordId: existing.id,
+        summary: `Deleted unused godown "${existing.name}"`,
+        beforeData: { id: existing.id, name: existing.name, status: existing.status }
+      });
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    const code = err.message === 'Godown not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
   }
 });
 
@@ -3243,7 +3442,7 @@ app.get('/api/packing/summary', async (req, res) => {
         },
         orderBy: [{ category: 'asc' }, { subCategory: 'asc' }, { code: 'asc' }]
       }),
-      prisma.godown.findMany({ orderBy: { id: 'asc' } }),
+      prisma.godown.findMany({ where: { status: 'Active' }, orderBy: { id: 'asc' } }),
       prisma.stockLedger.findMany({ include: { godown: true } }),
       prisma.packingEntry.findMany({
         include: {
@@ -3793,7 +3992,7 @@ app.get('/api/factory-dispatches', async (req, res) => {
         orderBy: [{ date: 'desc' }, { id: 'desc' }],
         take: 60
       }),
-      prisma.godown.findMany({ orderBy: { id: 'asc' } }),
+      prisma.godown.findMany({ where: { status: 'Active' }, orderBy: { id: 'asc' } }),
       prisma.transporter.findMany({ where: { status: 'Active' }, orderBy: { name: 'asc' } }),
       prisma.customer.findMany({
         where: { status: 'Active' },

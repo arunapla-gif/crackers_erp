@@ -35,6 +35,8 @@ abstract class ApiClient {
   Future<Map<String, dynamic>> saveVehicle(Map<String, dynamic> payload);
   Future<List<dynamic>> getGodowns();
   Future<Map<String, dynamic>> saveGodown(Map<String, dynamic> payload);
+  Future<Map<String, dynamic>> toggleGodownStatus(int id, String status);
+  Future<void> deleteGodown(int id);
 
   // Products
   Future<List<dynamic>> getProducts();
@@ -420,6 +422,24 @@ class HttpApiClient implements ApiClient {
   Future<Map<String, dynamic>> saveGodown(Map<String, dynamic> payload) async {
     final res = await _send(method: 'POST', path: '/godowns', body: payload);
     return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> toggleGodownStatus(
+    int id,
+    String status,
+  ) async {
+    final res = await _send(
+      method: 'POST',
+      path: '/godowns/$id/status',
+      body: {'status': status},
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<void> deleteGodown(int id) async {
+    await _send(method: 'DELETE', path: '/godowns/$id');
   }
 
   @override
