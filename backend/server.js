@@ -1890,7 +1890,7 @@ app.get('/api/expenses', async (req, res) => {
         _sum: { freightCharge: true, unloadingCharge: true }
       }),
       prisma.payroll.findMany({
-        where: { payoutDate: { gte: monthStart, lt: monthEnd } },
+        where: { month: { startsWith: monthKey } },
         include: { employee: { select: { paymentType: true } } }
       }),
       prisma.invoice.aggregate({
@@ -1919,7 +1919,7 @@ app.get('/api/expenses', async (req, res) => {
     let payrollMonthly = 0;
     for (const pay of payrolls) {
       const net = Number(pay.netSalary || 0);
-      if (String(pay.employee?.paymentType || '').toLowerCase() === 'monthly') {
+      if (String(pay.paymentType || pay.employee?.paymentType || '').toLowerCase() === 'monthly') {
         payrollMonthly += net;
       } else {
         payrollContractual += net;
