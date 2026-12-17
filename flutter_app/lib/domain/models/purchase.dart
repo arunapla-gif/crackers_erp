@@ -154,8 +154,11 @@ class PurchaseRecord {
     required this.sgst,
     required this.igst,
     required this.discount,
+    this.roundOff = 0,
     required this.value,
     required this.status,
+    this.inwardTripId,
+    this.inwardTripNumber,
     required this.items,
   });
 
@@ -171,11 +174,15 @@ class PurchaseRecord {
   final double sgst;
   final double igst;
   final double discount;
+  final double roundOff;
   final double value;
   final String status;
+  final int? inwardTripId;
+  final String? inwardTripNumber;
   final List<PurchaseItemEntry> items;
 
   bool get isActive => status.toLowerCase() != 'inactive';
+  bool get isLinkedToTrip => inwardTripId != null && inwardTripId! > 0;
   String get isoDate => toIsoCalendarDate(date);
 
   factory PurchaseRecord.fromJson(Map<String, dynamic> json) {
@@ -186,6 +193,7 @@ class PurchaseRecord {
               .map(PurchaseItemEntry.fromJson)
               .toList()
         : const <PurchaseItemEntry>[];
+    final tripRaw = json['inwardTrip'];
     return PurchaseRecord(
       id: parseInt(json['id']),
       number: (json['number'] ?? '').toString(),
@@ -199,9 +207,140 @@ class PurchaseRecord {
       sgst: parseDouble(json['sgst']),
       igst: parseDouble(json['igst']),
       discount: parseDouble(json['discount']),
+      roundOff: parseDouble(json['roundOff']),
       value: parseDouble(json['value']),
       status: parseOptionalString(json['status']) ?? 'Active',
+      inwardTripId: json['inwardTripId'] == null
+          ? null
+          : parseInt(json['inwardTripId']),
+      inwardTripNumber: tripRaw is Map<String, dynamic>
+          ? parseOptionalString(tripRaw['number'])
+          : null,
       items: items,
+    );
+  }
+}
+
+class InwardTripPurchaseSummary {
+  const InwardTripPurchaseSummary({
+    required this.id,
+    required this.number,
+    required this.supplier,
+    required this.billNo,
+    required this.date,
+    required this.value,
+  });
+
+  final int id;
+  final String number;
+  final String supplier;
+  final String billNo;
+  final DateTime date;
+  final double value;
+
+  factory InwardTripPurchaseSummary.fromJson(Map<String, dynamic> json) {
+    return InwardTripPurchaseSummary(
+      id: parseInt(json['id']),
+      number: (json['number'] ?? '').toString(),
+      supplier: (json['supplier'] ?? '').toString(),
+      billNo: (json['billNo'] ?? '').toString(),
+      date: parseDateTime(json['date']),
+      value: parseDouble(json['value']),
+    );
+  }
+}
+
+class InwardTripAllocationRecord {
+  const InwardTripAllocationRecord({
+    required this.id,
+    required this.purchaseId,
+    required this.godownId,
+    this.productId,
+    required this.product,
+    required this.allocatedValue,
+  });
+
+  final int id;
+  final int purchaseId;
+  final int godownId;
+  final int? productId;
+  final String product;
+  final double allocatedValue;
+
+  factory InwardTripAllocationRecord.fromJson(Map<String, dynamic> json) {
+    return InwardTripAllocationRecord(
+      id: parseInt(json['id']),
+      purchaseId: parseInt(json['purchaseId']),
+      godownId: parseInt(json['godownId']),
+      productId: json['productId'] == null
+          ? null
+          : parseInt(json['productId']),
+      product: (json['product'] ?? '').toString(),
+      allocatedValue: parseDouble(json['allocatedValue']),
+    );
+  }
+}
+
+class InwardTripRecord {
+  const InwardTripRecord({
+    required this.id,
+    required this.number,
+    required this.date,
+    this.vehicleId,
+    this.vehicleLabel,
+    this.driverName,
+    required this.vehicleRent,
+    required this.unloadingCharge,
+    required this.totalCharge,
+    this.remarks,
+    this.purchases = const [],
+    this.allocations = const [],
+  });
+
+  final int id;
+  final String number;
+  final DateTime date;
+  final int? vehicleId;
+  final String? vehicleLabel;
+  final String? driverName;
+  final double vehicleRent;
+  final double unloadingCharge;
+  final double totalCharge;
+  final String? remarks;
+  final List<InwardTripPurchaseSummary> purchases;
+  final List<InwardTripAllocationRecord> allocations;
+
+  factory InwardTripRecord.fromJson(Map<String, dynamic> json) {
+    final vehRaw = json['vehicle'];
+    final rawPurchases = json['purchases'];
+    final rawAllocations = json['allocations'];
+    return InwardTripRecord(
+      id: parseInt(json['id']),
+      number: (json['number'] ?? '').toString(),
+      date: parseDateTime(json['date']),
+      vehicleId: json['vehicleId'] == null ? null : parseInt(json['vehicleId']),
+      vehicleLabel:
+          parseOptionalString(json['vehicleLabel']) ??
+          (vehRaw is Map<String, dynamic>
+              ? parseOptionalString(vehRaw['no'])
+              : null),
+      driverName: parseOptionalString(json['driverName']),
+      vehicleRent: parseDouble(json['vehicleRent']),
+      unloadingCharge: parseDouble(json['unloadingCharge']),
+      totalCharge: parseDouble(json['totalCharge']),
+      remarks: parseOptionalString(json['remarks']),
+      purchases: rawPurchases is List
+          ? rawPurchases
+                .whereType<Map<String, dynamic>>()
+                .map(InwardTripPurchaseSummary.fromJson)
+                .toList()
+          : const [],
+      allocations: rawAllocations is List
+          ? rawAllocations
+                .whereType<Map<String, dynamic>>()
+                .map(InwardTripAllocationRecord.fromJson)
+                .toList()
+          : const [],
     );
   }
 }
@@ -311,6 +450,8 @@ class StockTransferRecord {
     this.driverName,
     this.remarks,
     required this.qty,
+    this.freightCharge = 0,
+    this.unloadingCharge = 0,
     required this.items,
   });
 
@@ -322,8 +463,11 @@ class StockTransferRecord {
   final String? driverName;
   final String? remarks;
   final int qty;
+  final double freightCharge;
+  final double unloadingCharge;
   final List<StockTransferItemRecord> items;
 
+  double get totalFreight => freightCharge + unloadingCharge;
   String get isoDate => toIsoCalendarDate(date);
 
   factory StockTransferRecord.fromJson(Map<String, dynamic> json) {
@@ -344,6 +488,8 @@ class StockTransferRecord {
       driverName: parseOptionalString(json['driverName']),
       remarks: parseOptionalString(json['remarks']),
       qty: parseInt(json['qty']),
+      freightCharge: parseDouble(json['freightCharge']),
+      unloadingCharge: parseDouble(json['unloadingCharge']),
       items: items,
     );
   }

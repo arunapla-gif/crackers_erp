@@ -183,6 +183,7 @@ class FakeApiClient implements ApiClient {
   List<Map<String, dynamic>> purchasesData;
   List<Map<String, dynamic>> stockLedgerData;
   List<Map<String, dynamic>> transfersData;
+  List<Map<String, dynamic>> inwardTripsData = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> payrollsData;
   List<Map<String, dynamic>> usersData;
   final Map<int, List<Map<String, dynamic>>> customerPricesData = {};
@@ -1177,7 +1178,75 @@ class FakeApiClient implements ApiClient {
   }
 
   @override
+  Future<void> reverseTransfer(int id) async {
+    transfersData.removeWhere((t) => t['id'] == id);
+  }
+
+  @override
   Future<List<dynamic>> getTransferHistory() async => transfersData;
+
+  @override
+  Future<List<dynamic>> getInwardTrips() async => inwardTripsData;
+
+  @override
+  Future<Map<String, dynamic>> saveInwardTrip(
+    Map<String, dynamic> payload,
+  ) async {
+    final id = inwardTripsData.length + 1;
+    final number = 'TRIP-${id.toString().padLeft(4, '0')}';
+    final rent = (payload['vehicleRent'] as num?)?.toDouble() ?? 0.0;
+    final unload = (payload['unloadingCharge'] as num?)?.toDouble() ?? 0.0;
+    final pIds = (payload['purchaseIds'] as List?)?.whereType<int>().toList() ?? [];
+    final linked = <Map<String, dynamic>>[];
+    for (final pId in pIds) {
+      final idx = purchasesData.indexWhere((p) => p['id'] == pId);
+      if (idx != -1) {
+        purchasesData[idx] = {
+          ...purchasesData[idx],
+          'inwardTripId': id,
+          'inwardTrip': {'id': id, 'number': number},
+        };
+        linked.add({
+          'id': pId,
+          'number': purchasesData[idx]['number'],
+          'supplier': purchasesData[idx]['supplier'],
+          'billNo': purchasesData[idx]['billNo'],
+          'date': purchasesData[idx]['date'],
+          'value': purchasesData[idx]['value'],
+        });
+      }
+    }
+    final created = {
+      'id': id,
+      'number': number,
+      'date': payload['date'],
+      'vehicleId': payload['vehicleId'],
+      'vehicleLabel': payload['vehicleLabel'],
+      'driverName': payload['driverName'],
+      'vehicleRent': rent,
+      'unloadingCharge': unload,
+      'totalCharge': rent + unload,
+      'remarks': payload['remarks'],
+      'purchases': linked,
+      'allocations': <Map<String, dynamic>>[],
+    };
+    inwardTripsData.insert(0, created);
+    return created;
+  }
+
+  @override
+  Future<void> reverseInwardTrip(int id) async {
+    inwardTripsData.removeWhere((t) => t['id'] == id);
+    for (var i = 0; i < purchasesData.length; i++) {
+      if (purchasesData[i]['inwardTripId'] == id) {
+        purchasesData[i] = {
+          ...purchasesData[i],
+          'inwardTripId': null,
+          'inwardTrip': null,
+        };
+      }
+    }
+  }
 
   @override
   Future<List<dynamic>> getPayrolls() async => payrollsData;

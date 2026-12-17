@@ -10,6 +10,21 @@ import 'package:crackers_erp/domain/models/json_helpers.dart';
 import 'package:crackers_erp/domain/models/product.dart';
 import 'package:crackers_erp/domain/models/purchase.dart';
 import 'package:crackers_erp/domain/models/supplier.dart';
+import 'package:crackers_erp/domain/models/vehicle.dart';
+
+class LastPurchaseRateHint {
+  const LastPurchaseRateHint({
+    required this.rate,
+    required this.supplier,
+    required this.date,
+    required this.sameSupplier,
+  });
+
+  final double rate;
+  final String supplier;
+  final DateTime date;
+  final bool sameSupplier;
+}
 
 class PurchaseLineDraft {
   PurchaseLineDraft({
@@ -101,7 +116,9 @@ class PurchaseViewModel extends ChangeNotifier {
   List<Product> _rawMaterials = const [];
   List<Godown> _godowns = const [];
   List<Supplier> _suppliers = const [];
+  List<Vehicle> _vehicles = const [];
   List<PurchaseRecord> _history = const [];
+  List<InwardTripRecord> _inwardTrips = const [];
 
   int? _editingId;
   String _purchaseNumber = _generateNumber();
@@ -109,13 +126,27 @@ class PurchaseViewModel extends ChangeNotifier {
   String _supplierName = '';
   String _supplierState = companyState;
   String _billNo = '';
+  double _roundOff = 0.0;
 
   int _nextLocalRowId = 1;
   late List<PurchaseLineDraft> _rows = [_createDefaultRow()];
 
+  // Inward Trip / Freight state
+  DateTime _tripDate = DateTime.now();
+  Vehicle? _selectedTripVehicle;
+  String _customVehicleLabel = '';
+  String _tripDriverName = '';
+  double _vehicleRent = 0.0;
+  double _unloadingCharge = 0.0;
+  String _tripRemarks = '';
+  final Set<int> _selectedTripPurchaseIds = <int>{};
+  bool _isSavingTrip = false;
+  int? _reversingTripId;
+
   bool _isLoading = false;
   bool _isSaving = false;
   int? _togglingPurchaseId;
+  String _historySearchQuery = '';
   String? _errorMessage;
   String? _statusMessage;
   bool _disposed = false;
@@ -123,7 +154,98 @@ class PurchaseViewModel extends ChangeNotifier {
   List<Product> get rawMaterials => _rawMaterials;
   List<Godown> get godowns => _godowns;
   List<Supplier> get suppliers => _suppliers;
+  List<Vehicle> get vehicles => _vehicles;
   List<PurchaseRecord> get history => _history;
+  List<InwardTripRecord> get inwardTrips => _inwardTrips;
+  String get historySearchQuery => _historySearchQuery;
+
+  DateTime get tripDate => _tripDate;
+  String get tripIsoDate => toIsoCalendarDate(_tripDate);
+  Vehicle? get selectedTripVehicle => _selectedTripVehicle;
+  String get customVehicleLabel => _customVehicleLabel;
+  String get tripDriverName => _tripDriverName;
+  double get vehicleRent => _vehicleRent;
+  double get unloadingCharge => _unloadingCharge;
+  double get totalTripCharge =>
+      double.parse((_vehicleRent + _unloadingCharge).toStringAsFixed(2));
+  String get tripRemarks => _tripRemarks;
+  Set<int> get selectedTripPurchaseIds =>
+      Set.unmodifiable(_selectedTripPurchaseIds);
+  bool get isSavingTrip => _isSavingTrip;
+  int? get reversingTripId => _reversingTripId;
+  List<VehicleDriver> get tripDrivers =>
+      _selectedTripVehicle?.drivers ?? const [];
+
+  List<PurchaseRecord> get unlinkedActivePurchases =>
+      _history.where((p) => p.isActive && !p.isLinkedToTrip).toList();
+
+  double get selectedTripBillsNetTotal {
+    double sum = 0;
+    for (final p in unlinkedActivePurchases) {
+      if (_selectedTripPurchaseIds.contains(p.id)) {
+        sum += (p.subtotal - p.discount);
+      }
+    }
+    return sum;
+  }
+
+  LastPurchaseRateHint? lastPurchaseRateFor(Product product) {
+    final cleanSup = _supplierName.trim().toLowerCase();
+    final cleanProd = product.name.trim().toLowerCase();
+    LastPurchaseRateHint? fallbackAny;
+
+    for (final p in _history) {
+      if (!p.isActive) continue;
+      for (final item in p.items) {
+        final match =
+            (item.productId != null && item.productId == product.id) ||
+            item.product.trim().toLowerCase() == cleanProd;
+        if (!match) continue;
+
+        final sameSup =
+            cleanSup.isNotEmpty && p.supplier.trim().toLowerCase() == cleanSup;
+        if (sameSup) {
+          return LastPurchaseRateHint(
+            rate: item.rate,
+            supplier: p.supplier,
+            date: p.date,
+            sameSupplier: true,
+          );
+        }
+        fallbackAny ??= LastPurchaseRateHint(
+          rate: item.rate,
+          supplier: p.supplier,
+          date: p.date,
+          sameSupplier: false,
+        );
+      }
+    }
+    return fallbackAny;
+  }
+
+  List<PurchaseRecord> get filteredHistory {
+    final q = _historySearchQuery.trim().toLowerCase();
+    if (q.isEmpty) return _history;
+    return _history.where((p) {
+      return p.number.toLowerCase().contains(q) ||
+          p.supplier.toLowerCase().contains(q) ||
+          p.billNo.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  PurchaseRecord? get duplicateBillMatch {
+    final sup = _supplierName.trim().toLowerCase();
+    final bill = _billNo.trim().toLowerCase();
+    if (sup.isEmpty || bill.isEmpty) return null;
+    for (final p in _history) {
+      if (!p.isActive || p.id == _editingId) continue;
+      if (p.supplier.trim().toLowerCase() == sup &&
+          p.billNo.trim().toLowerCase() == bill) {
+        return p;
+      }
+    }
+    return null;
+  }
 
   int? get editingId => _editingId;
   bool get isEditing => _editingId != null;
@@ -133,6 +255,7 @@ class PurchaseViewModel extends ChangeNotifier {
   String get supplierName => _supplierName;
   String get supplierState => _supplierState;
   String get billNo => _billNo;
+  double get roundOff => _roundOff;
   List<PurchaseLineDraft> get rows => List.unmodifiable(_rows);
 
   bool get isLoading => _isLoading;
@@ -145,7 +268,9 @@ class PurchaseViewModel extends ChangeNotifier {
   double get subtotal => _rows.fold(0.0, (sum, r) => sum + r.amount);
   double get totalDiscount => _rows.fold(0.0, (sum, r) => sum + r.discount);
   double get totalTax => _rows.fold(0.0, (sum, r) => sum + r.taxAmt);
-  double get grandTotal => _rows.fold(0.0, (sum, r) => sum + r.netAmt);
+  double get preRoundTotal => _rows.fold(0.0, (sum, r) => sum + r.netAmt);
+  double get grandTotal =>
+      double.parse((preRoundTotal + _roundOff).toStringAsFixed(2));
 
   bool get isIntraState =>
       _supplierState.trim().isEmpty ||
@@ -177,6 +302,8 @@ class PurchaseViewModel extends ChangeNotifier {
         _masterRepository.fetchGodowns(),
         _masterRepository.fetchSuppliers(),
         _inventoryRepository.fetchPurchaseHistory(),
+        _masterRepository.fetchVehicles(),
+        _inventoryRepository.fetchInwardTrips(),
       ]);
 
       final allProducts = results[0] as List<Product>;
@@ -184,6 +311,8 @@ class PurchaseViewModel extends ChangeNotifier {
       _godowns = (results[1] as List<Godown>).where((g) => g.isActive).toList();
       _suppliers = results[2] as List<Supplier>;
       _history = results[3] as List<PurchaseRecord>;
+      _vehicles = results[4] as List<Vehicle>;
+      _inwardTrips = results[5] as List<InwardTripRecord>;
     } on ApiException catch (e) {
       _errorMessage = e.message;
     } catch (_) {
@@ -201,6 +330,17 @@ class PurchaseViewModel extends ChangeNotifier {
 
   void setBillNo(String value) {
     _billNo = value;
+    _safeNotify();
+  }
+
+  void setRoundOff(double value) {
+    _roundOff = value;
+    _safeNotify();
+  }
+
+  void autoRoundOffToNearestRupee() {
+    final rounded = preRoundTotal.roundToDouble();
+    _roundOff = double.parse((rounded - preRoundTotal).toStringAsFixed(2));
     _safeNotify();
   }
 
@@ -227,7 +367,20 @@ class PurchaseViewModel extends ChangeNotifier {
   }
 
   void addRow() {
-    _rows.add(_createDefaultRow());
+    final row = _createDefaultRow();
+    for (final existing in _rows.reversed) {
+      if (existing.godownId != null && existing.godownId! > 0) {
+        row.godownId = existing.godownId;
+        row.godownName = existing.godownName;
+        break;
+      }
+    }
+    _rows.add(row);
+    _safeNotify();
+  }
+
+  void setHistorySearchQuery(String query) {
+    _historySearchQuery = query;
     _safeNotify();
   }
 
@@ -327,6 +480,7 @@ class PurchaseViewModel extends ChangeNotifier {
     _date = purchase.date;
     _supplierName = purchase.supplier;
     _billNo = purchase.billNo;
+    _roundOff = purchase.roundOff;
 
     Supplier? matched;
     for (final s in _suppliers) {
@@ -405,6 +559,7 @@ class PurchaseViewModel extends ChangeNotifier {
     _supplierName = '';
     _supplierState = companyState;
     _billNo = '';
+    _roundOff = 0.0;
     _rows = [_createDefaultRow()];
     _errorMessage = null;
     _statusMessage = null;
@@ -460,15 +615,17 @@ class PurchaseViewModel extends ChangeNotifier {
         'cgst': double.parse(cgst.toStringAsFixed(2)),
         'sgst': double.parse(sgst.toStringAsFixed(2)),
         'igst': double.parse(igst.toStringAsFixed(2)),
+        'roundOff': double.parse(_roundOff.toStringAsFixed(2)),
         'value': double.parse(grandTotal.toStringAsFixed(2)),
         'items': _rows.map((r) => r.toPayload()).toList(),
       };
 
-      await _inventoryRepository.savePurchase(payload);
+      final saved = await _inventoryRepository.savePurchase(payload);
+      final finalNumber = saved.number.isNotEmpty ? saved.number : savedNum;
       cancelEdit();
       _history = await _inventoryRepository.fetchPurchaseHistory();
       _statusMessage =
-          'Purchase $savedNum ${wasEditing ? 'updated' : 'saved'}! Stock balances updated.';
+          'Purchase $finalNumber ${wasEditing ? 'updated' : 'saved'}! Stock balances updated.';
       return true;
     } on ApiException catch (e) {
       _errorMessage = e.message;
@@ -507,6 +664,142 @@ class PurchaseViewModel extends ChangeNotifier {
     }
   }
 
+  void setTripDate(DateTime value) {
+    _tripDate = DateTime(value.year, value.month, value.day);
+    _safeNotify();
+  }
+
+  void selectTripVehicle(Vehicle? vehicle) {
+    _selectedTripVehicle = vehicle;
+    if (vehicle != null) {
+      _customVehicleLabel = vehicle.no;
+      final drivers = vehicle.drivers;
+      _tripDriverName = drivers.length == 1 ? drivers.first.name : '';
+    } else {
+      _tripDriverName = '';
+    }
+    _safeNotify();
+  }
+
+  void setCustomVehicleLabel(String value) {
+    _customVehicleLabel = value;
+    if (value.trim() != (_selectedTripVehicle?.no ?? '')) {
+      _selectedTripVehicle = null;
+    }
+    _safeNotify();
+  }
+
+  void setTripDriverName(String value) {
+    _tripDriverName = value;
+    _safeNotify();
+  }
+
+  void setVehicleRent(double value) {
+    _vehicleRent = value < 0 ? 0 : value;
+    _safeNotify();
+  }
+
+  void setUnloadingCharge(double value) {
+    _unloadingCharge = value < 0 ? 0 : value;
+    _safeNotify();
+  }
+
+  void setTripRemarks(String value) {
+    _tripRemarks = value;
+    _safeNotify();
+  }
+
+  void toggleTripPurchase(int purchaseId) {
+    if (_selectedTripPurchaseIds.contains(purchaseId)) {
+      _selectedTripPurchaseIds.remove(purchaseId);
+    } else {
+      _selectedTripPurchaseIds.add(purchaseId);
+    }
+    _safeNotify();
+  }
+
+  Future<bool> saveInwardTrip() async {
+    if (totalTripCharge <= 0) {
+      _errorMessage = 'Enter Vehicle Rent or Unloading Charge greater than 0.';
+      _safeNotify();
+      return false;
+    }
+
+    _isSavingTrip = true;
+    _errorMessage = null;
+    _statusMessage = null;
+    _safeNotify();
+
+    try {
+      final saved = await _inventoryRepository.saveInwardTrip({
+        'date': tripIsoDate,
+        'vehicleId': _selectedTripVehicle?.id,
+        'vehicleLabel': _customVehicleLabel.trim(),
+        'driverName': _tripDriverName.trim(),
+        'vehicleRent': double.parse(_vehicleRent.toStringAsFixed(2)),
+        'unloadingCharge': double.parse(_unloadingCharge.toStringAsFixed(2)),
+        'remarks': _tripRemarks.trim(),
+        'purchaseIds': _selectedTripPurchaseIds.toList(),
+      });
+
+      _selectedTripVehicle = null;
+      _customVehicleLabel = '';
+      _tripDriverName = '';
+      _vehicleRent = 0.0;
+      _unloadingCharge = 0.0;
+      _tripRemarks = '';
+      _selectedTripPurchaseIds.clear();
+
+      final refreshed = await Future.wait<dynamic>([
+        _inventoryRepository.fetchPurchaseHistory(),
+        _inventoryRepository.fetchInwardTrips(),
+      ]);
+      _history = refreshed[0] as List<PurchaseRecord>;
+      _inwardTrips = refreshed[1] as List<InwardTripRecord>;
+      _statusMessage =
+          'Saved ${saved.number} (₹${saved.totalCharge.toStringAsFixed(2)}). Stock Ledger updated.';
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      return false;
+    } catch (_) {
+      _errorMessage = 'Failed to save Inward Trip.';
+      return false;
+    } finally {
+      _isSavingTrip = false;
+      _safeNotify();
+    }
+  }
+
+  Future<bool> reverseInwardTrip(InwardTripRecord trip) async {
+    _reversingTripId = trip.id;
+    _errorMessage = null;
+    _statusMessage = null;
+    _safeNotify();
+
+    try {
+      await _inventoryRepository.reverseInwardTrip(trip.id);
+      final refreshed = await Future.wait<dynamic>([
+        _inventoryRepository.fetchPurchaseHistory(),
+        _inventoryRepository.fetchInwardTrips(),
+      ]);
+      _history = refreshed[0] as List<PurchaseRecord>;
+      _inwardTrips = refreshed[1] as List<InwardTripRecord>;
+      _statusMessage =
+          'Reversed ${trip.number}. Landed freight removed from Stock Ledger.';
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      return false;
+    } catch (_) {
+      _errorMessage = 'Failed to reverse Inward Trip.';
+      return false;
+    } finally {
+      _reversingTripId = null;
+      _safeNotify();
+    }
+  }
+
   void clearMessages() {
     if (_errorMessage != null || _statusMessage != null) {
       _errorMessage = null;
@@ -519,17 +812,31 @@ class PurchaseViewModel extends ChangeNotifier {
     _rawMaterials = const [];
     _godowns = const [];
     _suppliers = const [];
+    _vehicles = const [];
     _history = const [];
+    _inwardTrips = const [];
     _editingId = null;
     _purchaseNumber = _generateNumber();
     _date = DateTime.now();
     _supplierName = '';
     _supplierState = companyState;
     _billNo = '';
+    _roundOff = 0.0;
     _rows = [_createDefaultRow()];
+    _tripDate = DateTime.now();
+    _selectedTripVehicle = null;
+    _customVehicleLabel = '';
+    _tripDriverName = '';
+    _vehicleRent = 0.0;
+    _unloadingCharge = 0.0;
+    _tripRemarks = '';
+    _selectedTripPurchaseIds.clear();
+    _isSavingTrip = false;
+    _reversingTripId = null;
     _isLoading = false;
     _isSaving = false;
     _togglingPurchaseId = null;
+    _historySearchQuery = '';
     _errorMessage = null;
     _statusMessage = null;
     _safeNotify();

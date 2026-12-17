@@ -118,6 +118,7 @@ model Vehicle {
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
   transfers   StockTransfer[]
+  inwardTrips InwardTrip[]
 
   @@schema("crackers")
 }
@@ -206,24 +207,62 @@ model Godown {
 }
 
 model Purchase {
-  id        Int            @id @default(autoincrement())
-  number    String         @unique
-  date      DateTime
-  supplier  String
-  billNo    String
-  qty       Int            @default(0)
-  subtotal  Decimal        @default(0.00) @db.Decimal(12, 2)
-  tax       Decimal        @default(0.00) @db.Decimal(12, 2)
-  cgst      Decimal        @default(0.00) @db.Decimal(12, 2)
-  sgst      Decimal        @default(0.00) @db.Decimal(12, 2)
-  igst      Decimal        @default(0.00) @db.Decimal(12, 2)
-  discount  Decimal        @default(0.00) @db.Decimal(12, 2)
-  value     Decimal        @default(0.00) @db.Decimal(12, 2)
-  status    String         @default("Active")
-  items     PurchaseItem[]
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
+  id           Int            @id @default(autoincrement())
+  number       String         @unique
+  date         DateTime
+  supplier     String
+  billNo       String
+  qty          Int            @default(0)
+  subtotal     Decimal        @default(0.00) @db.Decimal(12, 2)
+  tax          Decimal        @default(0.00) @db.Decimal(12, 2)
+  cgst         Decimal        @default(0.00) @db.Decimal(12, 2)
+  sgst         Decimal        @default(0.00) @db.Decimal(12, 2)
+  igst         Decimal        @default(0.00) @db.Decimal(12, 2)
+  discount     Decimal        @default(0.00) @db.Decimal(12, 2)
+  roundOff     Decimal        @default(0.00) @db.Decimal(10, 2)
+  value        Decimal        @default(0.00) @db.Decimal(12, 2)
+  status       String         @default("Active")
+  inwardTripId Int?
+  inwardTrip   InwardTrip?    @relation(fields: [inwardTripId], references: [id], onDelete: SetNull)
+  items        PurchaseItem[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
 
+  @@schema("crackers")
+}
+
+model InwardTrip {
+  id              Int                    @id @default(autoincrement())
+  number          String                 @unique
+  date            DateTime
+  vehicleId       Int?
+  vehicle         Vehicle?               @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  vehicleLabel    String?
+  driverName      String?
+  vehicleRent     Decimal                @default(0.00) @db.Decimal(12, 2)
+  unloadingCharge Decimal                @default(0.00) @db.Decimal(12, 2)
+  totalCharge     Decimal                @default(0.00) @db.Decimal(12, 2)
+  remarks         String?
+  purchases       Purchase[]
+  allocations     InwardTripAllocation[]
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@schema("crackers")
+}
+
+model InwardTripAllocation {
+  id             Int        @id @default(autoincrement())
+  tripId         Int
+  trip           InwardTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  purchaseId     Int
+  godownId       Int
+  productId      Int?
+  product        String
+  allocatedValue Decimal    @db.Decimal(12, 2)
+  createdAt      DateTime   @default(now())
+
+  @@index([tripId])
   @@schema("crackers")
 }
 
@@ -270,17 +309,19 @@ model StockLedger {
 }
 
 model StockTransfer {
-  id         Int                 @id @default(autoincrement())
-  number     String              @unique
-  date       DateTime
-  vehicleId  Int?
-  vehicle    Vehicle?            @relation(fields: [vehicleId], references: [id])
-  driverName String?
-  remarks    String?
-  qty        Int                 @default(0)
-  items      StockTransferItem[]
-  createdAt  DateTime            @default(now())
-  updatedAt  DateTime            @updatedAt
+  id              Int                 @id @default(autoincrement())
+  number          String              @unique
+  date            DateTime
+  vehicleId       Int?
+  vehicle         Vehicle?            @relation(fields: [vehicleId], references: [id])
+  driverName      String?
+  remarks         String?
+  qty             Int                 @default(0)
+  freightCharge   Decimal             @default(0.00) @db.Decimal(12, 2)
+  unloadingCharge Decimal             @default(0.00) @db.Decimal(12, 2)
+  items           StockTransferItem[]
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
 
   @@schema("crackers")
 }
@@ -298,6 +339,7 @@ model StockTransferItem {
   qty          Int
   rate         Decimal       @db.Decimal(10, 2)
   value        Decimal       @db.Decimal(12, 2)
+  freightShare Decimal       @default(0.00) @db.Decimal(12, 2)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 

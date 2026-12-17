@@ -488,24 +488,74 @@ app.get('/api/suppliers', async (req, res) => {
 
 app.post('/api/suppliers', async (req, res) => {
   const { id, name, mobile, reference, address, city, district, state, pincode, id_number, gstin, status, addresses } = req.body;
-  const currentStatus = status || 'Active';
+  const parsedId = id ? parseInt(id, 10) : 0;
+  const cleanName = String(name || '').trim().replace(/\s+/g, ' ');
+  const currentStatus = status === 'Inactive' ? 'Inactive' : 'Active';
   try {
-    if (id) {
-      const supplier = await prisma.supplier.update({
-        where: { id: parseInt(id) },
-        data: { name, mobile, reference, address, city, district, state, pincode, id_number, gstin, status: currentStatus, addresses }
-      });
-      return res.json(supplier);
-    } else {
-      const supplier = await prisma.supplier.upsert({
-        where: { name },
-        update: { mobile, reference, address, city, district, state, pincode, id_number, gstin, status: currentStatus, addresses },
-        create: { name, mobile, reference, address, city, district, state, pincode, id_number, gstin, status: currentStatus, addresses },
-      });
-      return res.json(supplier);
+    const allowed = await canAccessModule(req, 'suppliers', parsedId > 0 ? 'edit' : 'add');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+    if (!cleanName) {
+      return res.status(400).json({ error: 'Supplier name is required.' });
     }
+
+    const dup = await prisma.supplier.findFirst({
+      where: {
+        name: { equals: cleanName, mode: 'insensitive' },
+        ...(parsedId > 0 ? { id: { not: parsedId } } : {})
+      }
+    });
+    if (dup) {
+      return res.status(400).json({ error: `Supplier "${dup.name}" already exists.` });
+    }
+
+    const supplier = await prisma.$transaction(async (tx) => {
+      const dataPayload = {
+        name: cleanName,
+        mobile: mobile ? String(mobile).trim() : null,
+        reference: reference ? String(reference).trim() : null,
+        address: address ? String(address).trim() : null,
+        city: city ? String(city).trim() : null,
+        district: district ? String(district).trim() : null,
+        state: state ? String(state).trim() : null,
+        pincode: pincode ? String(pincode).trim() : null,
+        id_number: id_number ? String(id_number).trim() : null,
+        gstin: gstin ? String(gstin).trim().toUpperCase() : null,
+        status: currentStatus,
+        addresses: addresses ?? undefined
+      };
+
+      if (parsedId > 0) {
+        const existing = await tx.supplier.findUnique({ where: { id: parsedId } });
+        if (!existing) throw new Error('Supplier not found.');
+        const updated = await tx.supplier.update({
+          where: { id: parsedId },
+          data: dataPayload
+        });
+        await writeAuditLog(tx, req, {
+          module: 'Supplier',
+          action: 'UPDATE',
+          recordId: updated.id,
+          summary: `Updated supplier "${updated.name}"`,
+          beforeData: { id: existing.id, name: existing.name, status: existing.status },
+          afterData: { id: updated.id, name: updated.name, status: updated.status }
+        });
+        return updated;
+      }
+
+      const created = await tx.supplier.create({ data: dataPayload });
+      await writeAuditLog(tx, req, {
+        module: 'Supplier',
+        action: 'CREATE',
+        recordId: created.id,
+        summary: `Created supplier "${created.name}"`,
+        afterData: { id: created.id, name: created.name, status: created.status }
+      });
+      return created;
+    });
+    res.json(supplier);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    const code = err.message === 'Supplier not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
   }
 });
 
@@ -629,16 +679,166 @@ app.post('/api/products', async (req, res) => {
   if (isSupervisorUser(req)) {
     return res.status(403).json({ error: 'Access denied.' });
   }
-  const { code, name, type, category, subCategory, hsn, tax, rate, boxesPerCase, unit_qty, unit, pack_unit, status, factoryAliasId } = req.body;
+  const { id, code, name, type, category, subCategory, hsn, tax, rate, boxesPerCase, unit_qty, unit, pack_unit, status, factoryAliasId } = req.body;
+  const parsedId = id ? parseInt(id, 10) : 0;
+  const cleanCode = String(code || '').trim().toUpperCase();
+  const cleanName = String(name || '').trim();
+  const cleanType = String(type || 'INV').trim().toUpperCase();
+
   try {
-    const product = await prisma.product.upsert({
-      where: { code },
-      update: { name, type, category, subCategory, hsn, tax, rate, boxesPerCase: parseInt(boxesPerCase) || 1, unit_qty, unit, pack_unit, status, factoryAliasId },
-      create: { code, name, type, category, subCategory, hsn, tax, rate, boxesPerCase: parseInt(boxesPerCase) || 1, unit_qty, unit, pack_unit, status, factoryAliasId },
+    const allowed = await canAccessModule(req, 'products', parsedId > 0 ? 'edit' : 'add');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+    if (!cleanCode || !cleanName) {
+      return res.status(400).json({ error: 'Product Code and Name are required.' });
+    }
+
+    const dupCode = await prisma.product.findFirst({
+      where: {
+        code: { equals: cleanCode, mode: 'insensitive' },
+        ...(parsedId > 0 ? { id: { not: parsedId } } : {})
+      }
     });
+    if (dupCode) {
+      return res.status(400).json({ error: `Product code "${cleanCode}" already exists.` });
+    }
+
+    const dupName = await prisma.product.findFirst({
+      where: {
+        type: cleanType,
+        name: { equals: cleanName, mode: 'insensitive' },
+        ...(parsedId > 0 ? { id: { not: parsedId } } : {})
+      }
+    });
+    if (dupName) {
+      return res.status(400).json({ error: `Product "${dupName.name}" already exists under ${cleanType}.` });
+    }
+
+    const product = await prisma.$transaction(async (tx) => {
+      const dataPayload = {
+        code: cleanCode,
+        name: cleanName,
+        type: cleanType,
+        category: category ? String(category).trim() : null,
+        subCategory: subCategory ? String(subCategory).trim() : null,
+        hsn: String(hsn || '3604').trim() || '3604',
+        tax: tax ?? 18,
+        rate: rate ?? 0,
+        boxesPerCase: Math.max(1, parseInt(boxesPerCase, 10) || 1),
+        unit_qty: Math.max(1, parseInt(unit_qty, 10) || 1),
+        unit: String(unit || 'Case').trim() || 'Case',
+        pack_unit: pack_unit ? String(pack_unit).trim() : null,
+        status: status === 'Inactive' ? 'Inactive' : 'Active',
+        factoryAliasId: factoryAliasId ? parseInt(factoryAliasId, 10) : null
+      };
+
+      if (parsedId > 0) {
+        const existing = await tx.product.findUnique({ where: { id: parsedId } });
+        if (!existing) throw new Error('Product not found.');
+
+        const updated = await tx.product.update({
+          where: { id: parsedId },
+          data: dataPayload
+        });
+
+        const oldName = String(existing.name || '').trim();
+        if (oldName && oldName !== cleanName) {
+          // 1. Cascade StockLedger rows safely (merging if destination row already exists in same godown)
+          const ledgerRows = await tx.stockLedger.findMany({
+            where: {
+              OR: [
+                { productId: parsedId },
+                { product: { equals: oldName, mode: 'insensitive' } }
+              ]
+            }
+          });
+          for (const row of ledgerRows) {
+            if (row.product === cleanName) continue;
+            const conflict = await tx.stockLedger.findUnique({
+              where: { godownId_product: { godownId: row.godownId, product: cleanName } }
+            });
+            if (conflict && conflict.id !== row.id) {
+              const mergedQty = conflict.qty + row.qty;
+              const mergedValue = Number((parseFloat(conflict.value) + parseFloat(row.value)).toFixed(2));
+              await tx.stockLedger.update({
+                where: { id: conflict.id },
+                data: {
+                  productId: parsedId,
+                  qty: mergedQty,
+                  value: mergedValue,
+                  avgRate: mergedQty > 0 ? mergedValue / mergedQty : conflict.avgRate
+                }
+              });
+              await tx.stockLedger.delete({ where: { id: row.id } });
+            } else {
+              await tx.stockLedger.update({
+                where: { id: row.id },
+                data: { productId: parsedId, product: cleanName }
+              });
+            }
+          }
+
+          // 2. Cascade PurchaseItem, StockTransferItem, SalesOrderItem
+          await tx.purchaseItem.updateMany({
+            where: {
+              OR: [
+                { productId: parsedId },
+                { product: { equals: oldName, mode: 'insensitive' } }
+              ]
+            },
+            data: { productId: parsedId, product: cleanName }
+          });
+          await tx.stockTransferItem.updateMany({
+            where: {
+              OR: [
+                { productId: parsedId },
+                { product: { equals: oldName, mode: 'insensitive' } }
+              ]
+            },
+            data: { productId: parsedId, product: cleanName }
+          });
+          await tx.salesOrderItem.updateMany({
+            where: { product: { equals: oldName, mode: 'insensitive' } },
+            data: { product: cleanName }
+          });
+
+          // 3. For WIP items, cascade DailyProductionItem.itemName within same department
+          if (cleanType === 'WIP') {
+            await tx.dailyProductionItem.updateMany({
+              where: { itemName: { equals: oldName, mode: 'insensitive' } },
+              data: { itemName: cleanName }
+            });
+          }
+        }
+
+        await writeAuditLog(tx, req, {
+          module: 'Product',
+          action: 'UPDATE',
+          recordId: updated.id,
+          summary: oldName !== cleanName
+            ? `Updated & renamed product "${oldName}" -> "${cleanName}" (${cleanCode})`
+            : `Updated product "${cleanName}" (${cleanCode})`,
+          beforeData: { id: existing.id, code: existing.code, name: existing.name, rate: Number(existing.rate || 0), status: existing.status },
+          afterData: { id: updated.id, code: updated.code, name: updated.name, rate: Number(updated.rate || 0), status: updated.status }
+        });
+
+        return updated;
+      }
+
+      const created = await tx.product.create({ data: dataPayload });
+      await writeAuditLog(tx, req, {
+        module: 'Product',
+        action: 'CREATE',
+        recordId: created.id,
+        summary: `Created ${cleanType} product "${cleanName}" (${cleanCode})`,
+        afterData: { id: created.id, code: created.code, name: created.name, rate: Number(created.rate || 0), status: created.status }
+      });
+      return created;
+    });
+
     res.json(product);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    const code = err.message === 'Product not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
   }
 });
 
@@ -1013,96 +1213,244 @@ app.get('/api/transporters', async (req, res) => {
 });
 
 app.post('/api/transporters', async (req, res) => {
-  const { gstin, name, address, city, district, state, pincode, status } = req.body;
+  const { id, gstin, name, address, city, district, state, pincode, status } = req.body;
+  const parsedId = id ? parseInt(id, 10) : 0;
+  const cleanGstin = String(gstin || '').trim().toUpperCase();
+  const cleanName = String(name || '').trim().replace(/\s+/g, ' ');
+  const currentStatus = status === 'Inactive' ? 'Inactive' : 'Active';
   try {
-    const transporter = await prisma.transporter.upsert({
-      where: { gstin },
-      update: { name, address, city, district, state, pincode, status },
-      create: { gstin, name, address, city, district, state, pincode, status },
+    const allowed = await canAccessModule(req, 'transporters', parsedId > 0 ? 'edit' : 'add');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+    if (!cleanGstin || !cleanName) {
+      return res.status(400).json({ error: 'Transporter Name and GSTIN are required.' });
+    }
+
+    const dup = await prisma.transporter.findFirst({
+      where: {
+        gstin: { equals: cleanGstin, mode: 'insensitive' },
+        ...(parsedId > 0 ? { id: { not: parsedId } } : {})
+      }
+    });
+    if (dup) {
+      return res.status(400).json({ error: `Transporter with GSTIN "${cleanGstin}" already exists (${dup.name}).` });
+    }
+
+    const transporter = await prisma.$transaction(async (tx) => {
+      const dataPayload = {
+        gstin: cleanGstin,
+        name: cleanName,
+        address: address ? String(address).trim() : null,
+        city: city ? String(city).trim() : null,
+        district: district ? String(district).trim() : null,
+        state: state ? String(state).trim() : null,
+        pincode: pincode ? String(pincode).trim() : null,
+        status: currentStatus
+      };
+
+      if (parsedId > 0) {
+        const existing = await tx.transporter.findUnique({ where: { id: parsedId } });
+        if (!existing) throw new Error('Transporter not found.');
+        const updated = await tx.transporter.update({
+          where: { id: parsedId },
+          data: dataPayload
+        });
+        await writeAuditLog(tx, req, {
+          module: 'Transporter',
+          action: 'UPDATE',
+          recordId: updated.id,
+          summary: `Updated transporter "${updated.name}" (${updated.gstin})`,
+          beforeData: { id: existing.id, name: existing.name, gstin: existing.gstin, status: existing.status },
+          afterData: { id: updated.id, name: updated.name, gstin: updated.gstin, status: updated.status }
+        });
+        return updated;
+      }
+
+      const created = await tx.transporter.create({ data: dataPayload });
+      await writeAuditLog(tx, req, {
+        module: 'Transporter',
+        action: 'CREATE',
+        recordId: created.id,
+        summary: `Created transporter "${created.name}" (${created.gstin})`,
+        afterData: { id: created.id, name: created.name, gstin: created.gstin, status: created.status }
+      });
+      return created;
     });
     res.json(transporter);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    const code = err.message === 'Transporter not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
   }
 });
 
 // Purchases Routes
+function getPurchaseLineNetCost(item) {
+  const gross = parseFloat(item?.amount || 0);
+  const disc = parseFloat(item?.discount || 0);
+  return Math.max(0, Number((gross - disc).toFixed(2)));
+}
+
 app.post('/api/purchases', async (req, res) => {
-  const { id, number, date, supplier, billNo, qty, subtotal, tax, cgst, sgst, igst, discount, value, items, status } = req.body;
+  const { id, number, date, supplier, billNo, qty, subtotal, tax, cgst, sgst, igst, discount, roundOff, value, items, status } = req.body;
+  const cleanRoundOff = Number(parseFloat(roundOff || 0).toFixed(2)) || 0;
   const currentStatus = status || 'Active';
+  const parsedId = id ? parseInt(id, 10) : 0;
+  const cleanSupplier = String(supplier || '').trim();
+  const cleanBillNo = String(billNo || '').trim();
   try {
-    const allowed = await canAccessModule(req, 'purchase', id ? 'edit' : 'add');
+    const allowed = await canAccessModule(req, 'purchase', parsedId > 0 ? 'edit' : 'add');
     if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+    if (!cleanSupplier) {
+      return res.status(400).json({ error: 'Supplier name is required.' });
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'At least one raw material item is required.' });
+    }
+
+    if (cleanBillNo) {
+      const dupBill = await prisma.purchase.findFirst({
+        where: {
+          supplier: { equals: cleanSupplier, mode: 'insensitive' },
+          billNo: { equals: cleanBillNo, mode: 'insensitive' },
+          status: 'Active',
+          ...(parsedId > 0 ? { id: { not: parsedId } } : {})
+        }
+      });
+      if (dupBill) {
+        return res.status(400).json({
+          error: `Bill "${cleanBillNo}" from "${dupBill.supplier}" is already recorded (${dupBill.number}).`
+        });
+      }
+    }
+
     const result = await prisma.$transaction(async (tx) => {
-      // 1. If updating, reverse old stock first
-      if (id) {
+      let existingBefore = null;
+      // 1. If updating, reverse old stock first (with negative-stock guard)
+      if (parsedId > 0) {
         const oldPurchase = await tx.purchase.findUnique({
-          where: { id: parseInt(id) },
+          where: { id: parsedId },
           include: { items: true }
         });
-        
-        if (oldPurchase && oldPurchase.status === 'Active') {
+        if (!oldPurchase) {
+          throw new Error('Purchase record not found.');
+        }
+        if (oldPurchase.inwardTripId != null) {
+          throw new Error(`Cannot edit ${oldPurchase.number}: it is linked to an Inward Trip. Reverse the trip first.`);
+        }
+        existingBefore = {
+          id: oldPurchase.id,
+          number: oldPurchase.number,
+          supplier: oldPurchase.supplier,
+          billNo: oldPurchase.billNo,
+          qty: oldPurchase.qty,
+          value: Number(oldPurchase.value || 0),
+          status: oldPurchase.status
+        };
+
+        if (oldPurchase.status === 'Active') {
           for (const oldItem of oldPurchase.items) {
             const stock = await tx.stockLedger.findUnique({
               where: { godownId_product: { godownId: oldItem.godownId, product: oldItem.product } }
             });
-            if (stock) {
-              const newQty = stock.qty - oldItem.qty;
-              const newValue = parseFloat(stock.value) - parseFloat(oldItem.amount);
-              await tx.stockLedger.update({
-                where: { id: stock.id },
-                data: { 
-                  qty: newQty, 
-                  value: newValue, 
-                  avgRate: newQty > 0 ? newValue / newQty : 0 
-                }
-              });
+            if (!stock || stock.qty < oldItem.qty) {
+              throw new Error(
+                `Cannot edit ${oldPurchase.number}: "${oldItem.product}" only has ${stock?.qty || 0} left in stock (need ${oldItem.qty} to reverse).`
+              );
             }
+            const newQty = stock.qty - oldItem.qty;
+            const oldNetCost = getPurchaseLineNetCost(oldItem);
+            const newValue = Math.max(0, parseFloat(stock.value) - oldNetCost);
+            await tx.stockLedger.update({
+              where: { id: stock.id },
+              data: {
+                qty: newQty,
+                value: newValue,
+                avgRate: newQty > 0 ? newValue / newQty : 0
+              }
+            });
           }
         }
         // Delete old items
-        await tx.purchaseItem.deleteMany({ where: { purchaseId: parseInt(id) } });
+        await tx.purchaseItem.deleteMany({ where: { purchaseId: parsedId } });
       }
 
-      // 2. Upsert Purchase
-      const purchase = await tx.purchase.upsert({
-        where: { number },
-        update: { date: new Date(date), supplier, billNo, qty, subtotal, tax, cgst: cgst || 0, sgst: sgst || 0, igst: igst || 0, discount, value, status: currentStatus },
-        create: { number, date: new Date(date), supplier, billNo, qty, subtotal, tax, cgst: cgst || 0, sgst: sgst || 0, igst: igst || 0, discount, value, status: currentStatus },
-      });
+      // 2. Create or Update Purchase with collision-proof sequential number
+      const purchase = parsedId > 0
+        ? await tx.purchase.update({
+            where: { id: parsedId },
+            data: {
+              date: new Date(date),
+              supplier: cleanSupplier,
+              billNo: cleanBillNo,
+              qty,
+              subtotal,
+              tax,
+              cgst: cgst || 0,
+              sgst: sgst || 0,
+              igst: igst || 0,
+              discount,
+              roundOff: cleanRoundOff,
+              value,
+              status: currentStatus
+            }
+          })
+        : await (async () => {
+            const placeholder = `PUR-TMP-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+            const created = await tx.purchase.create({
+              data: {
+                number: placeholder,
+                date: new Date(date),
+                supplier: cleanSupplier,
+                billNo: cleanBillNo,
+                qty,
+                subtotal,
+                tax,
+                cgst: cgst || 0,
+                sgst: sgst || 0,
+                igst: igst || 0,
+                discount,
+                roundOff: cleanRoundOff,
+                value,
+                status: currentStatus
+              }
+            });
+            const seqNumber = `PUR-${String(created.id).padStart(4, '0')}`;
+            return tx.purchase.update({
+              where: { id: created.id },
+              data: { number: seqNumber }
+            });
+          })();
 
       // 3. Insert new items
-      if (items && items.length > 0) {
-        await tx.purchaseItem.createMany({
-          data: items.map(item => ({
-            purchaseId: purchase.id,
-            godownId: item.godownId,
-            productId: item.productId || null,
-            product: item.product,
-            packs: item.packs || 0,
-            pack_unit: item.pack_unit || null,
-            pricing_unit: item.pricing_unit || null,
-            qty: item.qty,
-            rate: item.rate,
-            amount: item.amount,
-            discount: item.discount || 0,
-            tax_rate: item.tax_rate || 18,
-            tax_amt: item.tax_amt || 0,
-            net_amount: item.net_amount || item.amount
-          }))
-        });
-      }
+      await tx.purchaseItem.createMany({
+        data: items.map(item => ({
+          purchaseId: purchase.id,
+          godownId: item.godownId,
+          productId: item.productId || null,
+          product: item.product,
+          packs: item.packs || 0,
+          pack_unit: item.pack_unit || null,
+          pricing_unit: item.pricing_unit || null,
+          qty: item.qty,
+          rate: item.rate,
+          amount: item.amount,
+          discount: item.discount || 0,
+          tax_rate: item.tax_rate || 18,
+          tax_amt: item.tax_amt || 0,
+          net_amount: item.net_amount || item.amount
+        }))
+      });
 
-      // 4. If Active, increment stock ledger
+      // 4. If Active, increment stock ledger using post-discount net cost
       if (currentStatus === 'Active') {
         for (const item of items) {
+          const netCost = getPurchaseLineNetCost(item);
           const existingStock = await tx.stockLedger.findUnique({
             where: { godownId_product: { godownId: item.godownId, product: item.product } }
           });
 
           if (existingStock) {
             const newQty = existingStock.qty + item.qty;
-            const newValue = parseFloat(existingStock.value) + parseFloat(item.amount);
+            const newValue = parseFloat(existingStock.value) + netCost;
             const newAvgRate = newQty > 0 ? newValue / newQty : 0;
             await tx.stockLedger.update({
               where: { id: existingStock.id },
@@ -1115,19 +1463,285 @@ app.post('/api/purchases', async (req, res) => {
                 productId: item.productId || null,
                 product: item.product,
                 qty: item.qty,
-                value: item.amount,
-                avgRate: item.rate
+                value: netCost,
+                avgRate: item.qty > 0 ? netCost / item.qty : item.rate
               }
             });
           }
         }
       }
 
+      await writeAuditLog(tx, req, {
+        module: 'Purchase',
+        action: parsedId > 0 ? 'UPDATE' : 'CREATE',
+        recordId: purchase.id,
+        targetDate: date,
+        summary: `${parsedId > 0 ? 'Updated' : 'Recorded'} purchase ${purchase.number} from ${cleanSupplier} (${qty} qty, ₹${Number(value || 0).toFixed(2)})`,
+        beforeData: existingBefore,
+        afterData: {
+          id: purchase.id,
+          number: purchase.number,
+          supplier: cleanSupplier,
+          billNo: cleanBillNo,
+          qty,
+          value: Number(value || 0),
+          status: currentStatus
+        }
+      });
+
       return await tx.purchase.findUnique({ where: { id: purchase.id }, include: { items: true } });
     });
     res.json(result);
   } catch (err) {
+    const code = err.message === 'Purchase record not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
+  }
+});
+
+// Inward Trip Routes (Combined Vehicle Rent & Unloading -> Landed Cost)
+app.get('/api/inward-trips', async (req, res) => {
+  try {
+    const allowed =
+      (await canAccessModule(req, 'purchase', 'view')) ||
+      (await canAccessModule(req, 'reports', 'view'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const trips = await prisma.inwardTrip.findMany({
+      orderBy: [{ date: 'desc' }, { id: 'desc' }],
+      include: {
+        vehicle: true,
+        purchases: {
+          select: { id: true, number: true, supplier: true, billNo: true, date: true, value: true }
+        },
+        allocations: true
+      }
+    });
+    res.json(trips);
+  } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/inward-trips', async (req, res) => {
+  const { date, vehicleId, vehicleLabel, driverName, vehicleRent, unloadingCharge, remarks, purchaseIds } = req.body || {};
+  try {
+    const allowed = await canAccessModule(req, 'purchase', 'add');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const rent = Math.max(0, Number(parseFloat(vehicleRent || 0).toFixed(2)) || 0);
+    const unload = Math.max(0, Number(parseFloat(unloadingCharge || 0).toFixed(2)) || 0);
+    const totalCharge = Number((rent + unload).toFixed(2));
+    if (totalCharge <= 0) {
+      return res.status(400).json({ error: 'Enter Vehicle Rent or Unloading Charge greater than 0.' });
+    }
+
+    const cleanPurchaseIds = Array.isArray(purchaseIds)
+      ? [...new Set(purchaseIds.map((id) => parseInt(id, 10)).filter((id) => id > 0))]
+      : [];
+
+    const result = await prisma.$transaction(async (tx) => {
+      let resolvedLabel = vehicleLabel ? String(vehicleLabel).trim() : null;
+      const parsedVehicleId = vehicleId ? parseInt(vehicleId, 10) : null;
+      if (parsedVehicleId) {
+        const veh = await tx.vehicle.findUnique({ where: { id: parsedVehicleId } });
+        if (veh && !resolvedLabel) resolvedLabel = veh.no;
+      }
+
+      const linkedPurchases = cleanPurchaseIds.length > 0
+        ? await tx.purchase.findMany({
+            where: { id: { in: cleanPurchaseIds } },
+            include: { items: true }
+          })
+        : [];
+
+      if (linkedPurchases.length !== cleanPurchaseIds.length) {
+        throw new Error('One or more selected purchases were not found.');
+      }
+      for (const p of linkedPurchases) {
+        if (p.status !== 'Active') {
+          throw new Error(`Purchase ${p.number} is Inactive and cannot be linked to an Inward Trip.`);
+        }
+        if (p.inwardTripId != null) {
+          throw new Error(`Purchase ${p.number} is already linked to another Inward Trip.`);
+        }
+      }
+
+      const placeholder = `TRIP-TMP-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const created = await tx.inwardTrip.create({
+        data: {
+          number: placeholder,
+          date: date ? new Date(date) : new Date(),
+          vehicleId: parsedVehicleId,
+          vehicleLabel: resolvedLabel,
+          driverName: driverName ? String(driverName).trim() : null,
+          vehicleRent: rent,
+          unloadingCharge: unload,
+          totalCharge,
+          remarks: remarks ? String(remarks).trim() : null
+        }
+      });
+      const seqNumber = `TRIP-${String(created.id).padStart(4, '0')}`;
+      const trip = await tx.inwardTrip.update({
+        where: { id: created.id },
+        data: { number: seqNumber }
+      });
+
+      const allItems = linkedPurchases.flatMap((p) =>
+        p.items.map((item) => ({
+          purchaseId: p.id,
+          item,
+          netCost: getPurchaseLineNetCost(item)
+        }))
+      );
+      const totalNetCost = allItems.reduce((sum, entry) => sum + entry.netCost, 0);
+
+      const allocationsToCreate = [];
+      if (allItems.length > 0 && totalNetCost > 0) {
+        let allocatedSoFar = 0;
+        let largestIdx = 0;
+        for (let i = 0; i < allItems.length; i++) {
+          if (allItems[i].netCost > allItems[largestIdx].netCost) largestIdx = i;
+        }
+
+        const rawShares = allItems.map((entry, idx) => {
+          if (idx === largestIdx) return 0;
+          const share = Number(((totalCharge * entry.netCost) / totalNetCost).toFixed(2));
+          allocatedSoFar = Number((allocatedSoFar + share).toFixed(2));
+          return share;
+        });
+        rawShares[largestIdx] = Math.max(0, Number((totalCharge - allocatedSoFar).toFixed(2)));
+
+        for (let i = 0; i < allItems.length; i++) {
+          const { purchaseId, item } = allItems[i];
+          const share = rawShares[i];
+          if (share <= 0) continue;
+
+          const stock = await tx.stockLedger.findUnique({
+            where: { godownId_product: { godownId: item.godownId, product: item.product } }
+          });
+          if (!stock || stock.qty <= 0) continue;
+
+          // Cap ledger addition proportionally if part of purchased qty was already moved out
+          const ratio = item.qty > 0 ? Math.min(1, stock.qty / item.qty) : 1;
+          const addedToLedger = Number((share * ratio).toFixed(2));
+          if (addedToLedger <= 0) continue;
+
+          const newValue = Number((parseFloat(stock.value) + addedToLedger).toFixed(2));
+          const newAvgRate = stock.qty > 0 ? newValue / stock.qty : Number(stock.avgRate || 0);
+          await tx.stockLedger.update({
+            where: { id: stock.id },
+            data: { value: newValue, avgRate: newAvgRate }
+          });
+
+          allocationsToCreate.push({
+            tripId: trip.id,
+            purchaseId,
+            godownId: item.godownId,
+            productId: item.productId || null,
+            product: item.product,
+            allocatedValue: addedToLedger
+          });
+        }
+      }
+
+      if (allocationsToCreate.length > 0) {
+        await tx.inwardTripAllocation.createMany({ data: allocationsToCreate });
+      }
+      if (cleanPurchaseIds.length > 0) {
+        await tx.purchase.updateMany({
+          where: { id: { in: cleanPurchaseIds } },
+          data: { inwardTripId: trip.id }
+        });
+      }
+
+      await writeAuditLog(tx, req, {
+        module: 'InwardTrip',
+        action: 'CREATE',
+        recordId: trip.id,
+        targetDate: date,
+        summary: `Recorded ${trip.number} (${resolvedLabel || 'Vehicle'}, ₹${totalCharge.toFixed(2)}) linked to ${cleanPurchaseIds.length} purchase(s)`,
+        afterData: {
+          id: trip.id,
+          number: trip.number,
+          vehicleRent: rent,
+          unloadingCharge: unload,
+          totalCharge,
+          purchaseIds: cleanPurchaseIds
+        }
+      });
+
+      return tx.inwardTrip.findUnique({
+        where: { id: trip.id },
+        include: {
+          vehicle: true,
+          purchases: {
+            select: { id: true, number: true, supplier: true, billNo: true, date: true, value: true }
+          },
+          allocations: true
+        }
+      });
+    });
+
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/inward-trips/:id', async (req, res) => {
+  try {
+    const allowed =
+      (await canAccessModule(req, 'purchase', 'delete')) ||
+      (await canAccessModule(req, 'purchase', 'edit'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const tripId = parseInt(req.params.id, 10);
+    await prisma.$transaction(async (tx) => {
+      const trip = await tx.inwardTrip.findUnique({
+        where: { id: tripId },
+        include: { allocations: true, purchases: { select: { id: true, number: true } } }
+      });
+      if (!trip) throw new Error('Inward Trip not found.');
+
+      for (const alloc of trip.allocations) {
+        const stock = await tx.stockLedger.findUnique({
+          where: { godownId_product: { godownId: alloc.godownId, product: alloc.product } }
+        });
+        if (stock) {
+          const newValue = Math.max(0, Number((parseFloat(stock.value) - parseFloat(alloc.allocatedValue)).toFixed(2)));
+          const newAvgRate = stock.qty > 0 ? newValue / stock.qty : 0;
+          await tx.stockLedger.update({
+            where: { id: stock.id },
+            data: { value: newValue, avgRate: newAvgRate }
+          });
+        }
+      }
+
+      await tx.purchase.updateMany({
+        where: { inwardTripId: tripId },
+        data: { inwardTripId: null }
+      });
+      await tx.inwardTrip.delete({ where: { id: tripId } });
+
+      await writeAuditLog(tx, req, {
+        module: 'InwardTrip',
+        action: 'DELETE',
+        recordId: trip.id,
+        targetDate: trip.date,
+        summary: `Reversed ${trip.number} (₹${Number(trip.totalCharge || 0).toFixed(2)} removed from Stock Ledger)`,
+        beforeData: {
+          id: trip.id,
+          number: trip.number,
+          totalCharge: Number(trip.totalCharge || 0),
+          purchaseNumbers: trip.purchases.map((p) => p.number)
+        }
+      });
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    const code = err.message === 'Inward Trip not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
   }
 });
 
@@ -1136,48 +1750,334 @@ app.post('/api/purchases/:id/status', async (req, res) => {
     const allowed = await canAccessModule(req, 'purchase', 'edit');
     if (!allowed) return res.status(403).json({ error: 'Access denied.' });
     const { status } = req.body;
+    const nextStatus = status === 'Inactive' ? 'Inactive' : 'Active';
     const result = await prisma.$transaction(async (tx) => {
       const purchase = await tx.purchase.findUnique({
-        where: { id: parseInt(req.params.id) },
+        where: { id: parseInt(req.params.id, 10) },
         include: { items: true }
       });
 
-      if (!purchase || purchase.status === status) return purchase;
-
-      await tx.purchase.update({
-        where: { id: purchase.id },
-        data: { status }
-      });
+      if (!purchase) throw new Error('Purchase record not found.');
+      if (purchase.inwardTripId != null) {
+        throw new Error(`Cannot change status of ${purchase.number}: it is linked to an Inward Trip. Reverse the trip first.`);
+      }
+      if (purchase.status === nextStatus) return purchase;
 
       for (const item of purchase.items) {
         const stock = await tx.stockLedger.findUnique({
           where: { godownId_product: { godownId: item.godownId, product: item.product } }
         });
 
-        if (stock) {
-          let newQty, newValue;
-          if (status === 'Inactive') {
-            newQty = stock.qty - item.qty;
-            newValue = parseFloat(stock.value) - parseFloat(item.amount);
-          } else {
-            newQty = stock.qty + item.qty;
-            newValue = parseFloat(stock.value) + parseFloat(item.amount);
+        const netCost = getPurchaseLineNetCost(item);
+        if (nextStatus === 'Inactive') {
+          if (!stock || stock.qty < item.qty) {
+            throw new Error(
+              `Cannot disable ${purchase.number}: "${item.product}" only has ${stock?.qty || 0} left in stock (need ${item.qty} to reverse).`
+            );
           }
+          const newQty = stock.qty - item.qty;
+          const newValue = Math.max(0, parseFloat(stock.value) - netCost);
           await tx.stockLedger.update({
             where: { id: stock.id },
-            data: { 
-              qty: newQty, 
-              value: newValue, 
-              avgRate: newQty > 0 ? newValue / newQty : 0 
+            data: {
+              qty: newQty,
+              value: newValue,
+              avgRate: newQty > 0 ? newValue / newQty : 0
+            }
+          });
+        } else if (stock) {
+          const newQty = stock.qty + item.qty;
+          const newValue = parseFloat(stock.value) + netCost;
+          await tx.stockLedger.update({
+            where: { id: stock.id },
+            data: {
+              qty: newQty,
+              value: newValue,
+              avgRate: newQty > 0 ? newValue / newQty : 0
+            }
+          });
+        } else {
+          await tx.stockLedger.create({
+            data: {
+              godownId: item.godownId,
+              productId: item.productId || null,
+              product: item.product,
+              qty: item.qty,
+              value: netCost,
+              avgRate: item.qty > 0 ? netCost / item.qty : item.rate
             }
           });
         }
       }
-      return purchase;
+
+      const updated = await tx.purchase.update({
+        where: { id: purchase.id },
+        data: { status: nextStatus }
+      });
+
+      await writeAuditLog(tx, req, {
+        module: 'Purchase',
+        action: 'UPDATE',
+        recordId: purchase.id,
+        targetDate: purchase.date,
+        summary: `Marked purchase ${purchase.number} (${purchase.supplier}) as ${nextStatus}`,
+        beforeData: { id: purchase.id, number: purchase.number, status: purchase.status },
+        afterData: { id: updated.id, number: updated.number, status: nextStatus }
+      });
+
+      return updated;
     });
     res.json(result);
   } catch (err) {
+    const code = err.message === 'Purchase record not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
+  }
+});
+
+// Inward Trip Routes (Combined Vehicle Rent & Unloading -> Landed Cost)
+app.get('/api/inward-trips', async (req, res) => {
+  try {
+    const allowed =
+      (await canAccessModule(req, 'purchase', 'view')) ||
+      (await canAccessModule(req, 'reports', 'view'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const trips = await prisma.inwardTrip.findMany({
+      orderBy: [{ date: 'desc' }, { id: 'desc' }],
+      include: {
+        vehicle: true,
+        purchases: {
+          select: { id: true, number: true, supplier: true, billNo: true, date: true, value: true }
+        },
+        allocations: true
+      }
+    });
+    res.json(trips);
+  } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/inward-trips', async (req, res) => {
+  const { date, vehicleId, vehicleLabel, driverName, vehicleRent, unloadingCharge, remarks, purchaseIds } = req.body || {};
+  try {
+    const allowed = await canAccessModule(req, 'purchase', 'add');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const rent = Math.max(0, Number(parseFloat(vehicleRent || 0).toFixed(2)) || 0);
+    const unload = Math.max(0, Number(parseFloat(unloadingCharge || 0).toFixed(2)) || 0);
+    const totalCharge = Number((rent + unload).toFixed(2));
+    if (totalCharge <= 0) {
+      return res.status(400).json({ error: 'Enter Vehicle Rent or Unloading Charge greater than 0.' });
+    }
+
+    const cleanPurchaseIds = Array.isArray(purchaseIds)
+      ? [...new Set(purchaseIds.map((id) => parseInt(id, 10)).filter((id) => id > 0))]
+      : [];
+
+    const result = await prisma.$transaction(async (tx) => {
+      let resolvedLabel = vehicleLabel ? String(vehicleLabel).trim() : null;
+      const parsedVehicleId = vehicleId ? parseInt(vehicleId, 10) : null;
+      if (parsedVehicleId) {
+        const veh = await tx.vehicle.findUnique({ where: { id: parsedVehicleId } });
+        if (veh && !resolvedLabel) resolvedLabel = veh.no;
+      }
+
+      const linkedPurchases = cleanPurchaseIds.length > 0
+        ? await tx.purchase.findMany({
+            where: { id: { in: cleanPurchaseIds } },
+            include: { items: true }
+          })
+        : [];
+
+      if (linkedPurchases.length !== cleanPurchaseIds.length) {
+        throw new Error('One or more selected purchases were not found.');
+      }
+      for (const p of linkedPurchases) {
+        if (p.status !== 'Active') {
+          throw new Error(`Purchase ${p.number} is Inactive and cannot be linked to an Inward Trip.`);
+        }
+        if (p.inwardTripId != null) {
+          throw new Error(`Purchase ${p.number} is already linked to another Inward Trip.`);
+        }
+      }
+
+      const placeholder = `TRIP-TMP-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const created = await tx.inwardTrip.create({
+        data: {
+          number: placeholder,
+          date: date ? new Date(date) : new Date(),
+          vehicleId: parsedVehicleId,
+          vehicleLabel: resolvedLabel,
+          driverName: driverName ? String(driverName).trim() : null,
+          vehicleRent: rent,
+          unloadingCharge: unload,
+          totalCharge,
+          remarks: remarks ? String(remarks).trim() : null
+        }
+      });
+      const seqNumber = `TRIP-${String(created.id).padStart(4, '0')}`;
+      const trip = await tx.inwardTrip.update({
+        where: { id: created.id },
+        data: { number: seqNumber }
+      });
+
+      const allItems = linkedPurchases.flatMap((p) =>
+        p.items.map((item) => ({
+          purchaseId: p.id,
+          item,
+          netCost: getPurchaseLineNetCost(item)
+        }))
+      );
+      const totalNetCost = allItems.reduce((sum, entry) => sum + entry.netCost, 0);
+
+      const allocationsToCreate = [];
+      if (allItems.length > 0 && totalNetCost > 0) {
+        let allocatedSoFar = 0;
+        let largestIdx = 0;
+        for (let i = 0; i < allItems.length; i++) {
+          if (allItems[i].netCost > allItems[largestIdx].netCost) largestIdx = i;
+        }
+
+        const rawShares = allItems.map((entry, idx) => {
+          if (idx === largestIdx) return 0;
+          const share = Number(((totalCharge * entry.netCost) / totalNetCost).toFixed(2));
+          allocatedSoFar = Number((allocatedSoFar + share).toFixed(2));
+          return share;
+        });
+        rawShares[largestIdx] = Math.max(0, Number((totalCharge - allocatedSoFar).toFixed(2)));
+
+        for (let i = 0; i < allItems.length; i++) {
+          const { purchaseId, item } = allItems[i];
+          const share = rawShares[i];
+          if (share <= 0) continue;
+
+          const stock = await tx.stockLedger.findUnique({
+            where: { godownId_product: { godownId: item.godownId, product: item.product } }
+          });
+          if (!stock || stock.qty <= 0) continue;
+
+          // Cap ledger addition proportionally if part of purchased qty was already moved out
+          const ratio = item.qty > 0 ? Math.min(1, stock.qty / item.qty) : 1;
+          const addedToLedger = Number((share * ratio).toFixed(2));
+          if (addedToLedger <= 0) continue;
+
+          const newValue = Number((parseFloat(stock.value) + addedToLedger).toFixed(2));
+          const newAvgRate = stock.qty > 0 ? newValue / stock.qty : Number(stock.avgRate || 0);
+          await tx.stockLedger.update({
+            where: { id: stock.id },
+            data: { value: newValue, avgRate: newAvgRate }
+          });
+
+          allocationsToCreate.push({
+            tripId: trip.id,
+            purchaseId,
+            godownId: item.godownId,
+            productId: item.productId || null,
+            product: item.product,
+            allocatedValue: addedToLedger
+          });
+        }
+      }
+
+      if (allocationsToCreate.length > 0) {
+        await tx.inwardTripAllocation.createMany({ data: allocationsToCreate });
+      }
+      if (cleanPurchaseIds.length > 0) {
+        await tx.purchase.updateMany({
+          where: { id: { in: cleanPurchaseIds } },
+          data: { inwardTripId: trip.id }
+        });
+      }
+
+      await writeAuditLog(tx, req, {
+        module: 'InwardTrip',
+        action: 'CREATE',
+        recordId: trip.id,
+        targetDate: date,
+        summary: `Recorded ${trip.number} (${resolvedLabel || 'Vehicle'}, ₹${totalCharge.toFixed(2)}) linked to ${cleanPurchaseIds.length} purchase(s)`,
+        afterData: {
+          id: trip.id,
+          number: trip.number,
+          vehicleRent: rent,
+          unloadingCharge: unload,
+          totalCharge,
+          purchaseIds: cleanPurchaseIds
+        }
+      });
+
+      return tx.inwardTrip.findUnique({
+        where: { id: trip.id },
+        include: {
+          vehicle: true,
+          purchases: {
+            select: { id: true, number: true, supplier: true, billNo: true, date: true, value: true }
+          },
+          allocations: true
+        }
+      });
+    });
+
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/inward-trips/:id', async (req, res) => {
+  try {
+    const allowed =
+      (await canAccessModule(req, 'purchase', 'delete')) ||
+      (await canAccessModule(req, 'purchase', 'edit'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const tripId = parseInt(req.params.id, 10);
+    await prisma.$transaction(async (tx) => {
+      const trip = await tx.inwardTrip.findUnique({
+        where: { id: tripId },
+        include: { allocations: true, purchases: { select: { id: true, number: true } } }
+      });
+      if (!trip) throw new Error('Inward Trip not found.');
+
+      for (const alloc of trip.allocations) {
+        const stock = await tx.stockLedger.findUnique({
+          where: { godownId_product: { godownId: alloc.godownId, product: alloc.product } }
+        });
+        if (stock) {
+          const newValue = Math.max(0, Number((parseFloat(stock.value) - parseFloat(alloc.allocatedValue)).toFixed(2)));
+          const newAvgRate = stock.qty > 0 ? newValue / stock.qty : 0;
+          await tx.stockLedger.update({
+            where: { id: stock.id },
+            data: { value: newValue, avgRate: newAvgRate }
+          });
+        }
+      }
+
+      await tx.purchase.updateMany({
+        where: { inwardTripId: tripId },
+        data: { inwardTripId: null }
+      });
+      await tx.inwardTrip.delete({ where: { id: tripId } });
+
+      await writeAuditLog(tx, req, {
+        module: 'InwardTrip',
+        action: 'DELETE',
+        recordId: trip.id,
+        targetDate: trip.date,
+        summary: `Reversed ${trip.number} (₹${Number(trip.totalCharge || 0).toFixed(2)} removed from Stock Ledger)`,
+        beforeData: {
+          id: trip.id,
+          number: trip.number,
+          totalCharge: Number(trip.totalCharge || 0),
+          purchaseNumbers: trip.purchases.map((p) => p.number)
+        }
+      });
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    const code = err.message === 'Inward Trip not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
   }
 });
 
@@ -1209,105 +2109,332 @@ app.get('/api/vehicles', async (req, res) => {
 
 app.post('/api/vehicles', async (req, res) => {
   try {
-    const { no, name, owner_name, owner_phone, drivers } = req.body;
-    const vehicle = await prisma.vehicle.upsert({
-      where: { no },
-      update: { name, owner_name, owner_phone, drivers },
-      create: { no, name, owner_name, owner_phone, drivers }
+    const { id, no, name, owner_name, owner_phone, drivers } = req.body;
+    const parsedId = id ? parseInt(id, 10) : 0;
+    const cleanNo = String(no || '').trim().toUpperCase();
+    const allowed = await canAccessModule(req, 'vehicles', parsedId > 0 ? 'edit' : 'add');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+    if (!cleanNo) {
+      return res.status(400).json({ error: 'Vehicle number is required.' });
+    }
+
+    const dup = await prisma.vehicle.findFirst({
+      where: {
+        no: { equals: cleanNo, mode: 'insensitive' },
+        ...(parsedId > 0 ? { id: { not: parsedId } } : {})
+      }
+    });
+    if (dup) {
+      return res.status(400).json({ error: `Vehicle "${dup.no}" already exists.` });
+    }
+
+    const vehicle = await prisma.$transaction(async (tx) => {
+      const dataPayload = {
+        no: cleanNo,
+        name: name ? String(name).trim() : null,
+        owner_name: owner_name ? String(owner_name).trim() : null,
+        owner_phone: owner_phone ? String(owner_phone).trim() : null,
+        drivers: Array.isArray(drivers) ? drivers : []
+      };
+
+      if (parsedId > 0) {
+        const existing = await tx.vehicle.findUnique({ where: { id: parsedId } });
+        if (!existing) throw new Error('Vehicle not found.');
+        const updated = await tx.vehicle.update({
+          where: { id: parsedId },
+          data: dataPayload
+        });
+        await writeAuditLog(tx, req, {
+          module: 'Vehicle',
+          action: 'UPDATE',
+          recordId: updated.id,
+          summary: `Updated vehicle "${updated.no}"`,
+          beforeData: { id: existing.id, no: existing.no, name: existing.name },
+          afterData: { id: updated.id, no: updated.no, name: updated.name }
+        });
+        return updated;
+      }
+
+      const created = await tx.vehicle.create({ data: dataPayload });
+      await writeAuditLog(tx, req, {
+        module: 'Vehicle',
+        action: 'CREATE',
+        recordId: created.id,
+        summary: `Created vehicle "${created.no}"`,
+        afterData: { id: created.id, no: created.no, name: created.name }
+      });
+      return created;
     });
     res.json(vehicle);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    const code = err.message === 'Vehicle not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
   }
 });
 
 // Transfers Routes
 app.post('/api/transfers', async (req, res) => {
-  const { number, date, vehicleId, driverName, remarks, qty, items } = req.body;
+  const { date, vehicleId, driverName, remarks, freightCharge, unloadingCharge, items } = req.body;
   try {
     const allowed = await canAccessModule(req, 'transfers', 'add');
     if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'At least one transfer item is required.' });
+    }
+
+    const freight = Math.max(0, Number(parseFloat(freightCharge || 0).toFixed(2)) || 0);
+    const unloading = Math.max(0, Number(parseFloat(unloadingCharge || 0).toFixed(2)) || 0);
+    const extraTotal = Number((freight + unloading).toFixed(2));
+
     const result = await prisma.$transaction(async (tx) => {
-      // 1. Check stock availability for all items first
-      for (const item of items) {
-        const sourceStock = await tx.stockLedger.findUnique({
-          where: { godownId_product: { godownId: item.fromGodownId, product: item.product } }
-        });
+      const godownIds = [...new Set(items.flatMap((i) => [parseInt(i.fromGodownId, 10), parseInt(i.toGodownId, 10)]).filter(Boolean))];
+      const godownRows = await tx.godown.findMany({ where: { id: { in: godownIds } } });
+      const godownMap = new Map(godownRows.map((g) => [g.id, g]));
 
-        if (!sourceStock || sourceStock.qty < item.qty) {
-          throw new Error(`Insufficient stock for ${item.product} in source godown.`);
+      const preparedItems = [];
+      let totalQty = 0;
+
+      // 1. Validate godowns, positive qty, and decrement source StockLedger sequentially
+      for (const rawItem of items) {
+        const fromGodownId = parseInt(rawItem.fromGodownId, 10);
+        const toGodownId = parseInt(rawItem.toGodownId, 10);
+        const itemQty = parseInt(rawItem.qty, 10);
+        const prodName = String(rawItem.product || '').trim();
+
+        if (!fromGodownId || !toGodownId || !prodName || !Number.isFinite(itemQty) || itemQty <= 0) {
+          throw new Error('Every transfer line requires valid source godown, destination godown, product, and positive quantity.');
         }
-      }
+        if (fromGodownId === toGodownId) {
+          throw new Error(`Source and destination godowns cannot be the same for ${prodName}.`);
+        }
 
-      // 2. Create the transfer document
-      const transfer = await tx.stockTransfer.create({
-        data: {
-          number, date: new Date(date), vehicleId, driverName, remarks, qty,
-          items: {
-            create: items.map(item => ({
-              fromGodownId: item.fromGodownId,
-              toGodownId: item.toGodownId,
-              productId: item.productId || null,
-              product: item.product,
-              qty: item.qty,
-              rate: item.rate,
-              value: item.value
-            }))
-          }
-        },
-        include: { items: true }
-      });
+        const fromG = godownMap.get(fromGodownId);
+        const toG = godownMap.get(toGodownId);
+        if (!fromG || fromG.status === 'Inactive') {
+          throw new Error(`Source godown is missing or inactive for ${prodName}.`);
+        }
+        if (!toG || toG.status === 'Inactive') {
+          throw new Error(`Destination godown is missing or inactive for ${prodName}.`);
+        }
 
-      // 3. Update Stock Ledger for both Godowns
-      for (const item of items) {
-        // Decrement source
         const sourceStock = await tx.stockLedger.findUnique({
-          where: { godownId_product: { godownId: item.fromGodownId, product: item.product } }
+          where: { godownId_product: { godownId: fromGodownId, product: prodName } }
         });
+        if (!sourceStock || sourceStock.qty < itemQty) {
+          throw new Error(`Insufficient stock for ${prodName} in ${fromG.name}. Available: ${sourceStock?.qty || 0}.`);
+        }
+
+        const unitRate = Number(sourceStock.avgRate || 0);
+        const lineValue = Number((unitRate * itemQty).toFixed(2));
+        const nextSrcQty = sourceStock.qty - itemQty;
+        const nextSrcValue = nextSrcQty > 0 ? Math.max(0, Number((parseFloat(sourceStock.value) - lineValue).toFixed(2))) : 0;
+
         await tx.stockLedger.update({
           where: { id: sourceStock.id },
           data: {
-            qty: sourceStock.qty - item.qty,
-            value: parseFloat(sourceStock.value) - parseFloat(item.value),
-            avgRate: (sourceStock.qty - item.qty) > 0 ? (parseFloat(sourceStock.value) - parseFloat(item.value)) / (sourceStock.qty - item.qty) : item.rate
+            qty: nextSrcQty,
+            value: nextSrcValue,
+            avgRate: nextSrcQty > 0 ? nextSrcValue / nextSrcQty : unitRate
           }
         });
 
-        // Increment destination
+        totalQty += itemQty;
+        preparedItems.push({
+          fromGodownId,
+          toGodownId,
+          productId: rawItem.productId || sourceStock.productId || null,
+          product: prodName,
+          qty: itemQty,
+          rate: unitRate,
+          value: lineValue,
+          freightShare: 0
+        });
+      }
+
+      // 2. Pro-rate 2nd-leg transfer freight + unloading across items by line value
+      if (extraTotal > 0 && preparedItems.length > 0) {
+        const totalMoveValue = preparedItems.reduce((s, i) => s + i.value, 0);
+        let largestIdx = 0;
+        for (let i = 0; i < preparedItems.length; i++) {
+          if (preparedItems[i].value > preparedItems[largestIdx].value) largestIdx = i;
+        }
+        let allocatedSoFar = 0;
+        for (let i = 0; i < preparedItems.length; i++) {
+          if (i === largestIdx) continue;
+          const share = totalMoveValue > 0
+            ? Number(((extraTotal * preparedItems[i].value) / totalMoveValue).toFixed(2))
+            : Number((extraTotal / preparedItems.length).toFixed(2));
+          preparedItems[i].freightShare = share;
+          allocatedSoFar = Number((allocatedSoFar + share).toFixed(2));
+        }
+        preparedItems[largestIdx].freightShare = Math.max(0, Number((extraTotal - allocatedSoFar).toFixed(2)));
+      }
+
+      // 3. Increment destination StockLedger with lineValue + freightShare
+      for (const item of preparedItems) {
+        const landedDestValue = Number((item.value + item.freightShare).toFixed(2));
         const destStock = await tx.stockLedger.findUnique({
           where: { godownId_product: { godownId: item.toGodownId, product: item.product } }
         });
-
         if (destStock) {
-          const newQty = destStock.qty + item.qty;
-          const newValue = parseFloat(destStock.value) + parseFloat(item.value);
+          const nextDestQty = destStock.qty + item.qty;
+          const nextDestValue = Number((parseFloat(destStock.value) + landedDestValue).toFixed(2));
           await tx.stockLedger.update({
             where: { id: destStock.id },
             data: {
-              qty: newQty,
-              value: newValue,
-              avgRate: newQty > 0 ? newValue / newQty : item.rate
+              qty: nextDestQty,
+              value: nextDestValue,
+              avgRate: nextDestQty > 0 ? nextDestValue / nextDestQty : item.rate
             }
           });
         } else {
           await tx.stockLedger.create({
             data: {
               godownId: item.toGodownId,
-              productId: item.productId || null,
+              productId: item.productId,
               product: item.product,
               qty: item.qty,
-              value: item.value,
-              avgRate: item.rate
+              value: landedDestValue,
+              avgRate: item.qty > 0 ? landedDestValue / item.qty : item.rate
             }
           });
         }
       }
+
+      // 4. Create transfer document with collision-proof sequential number
+      const placeholder = `TRF-TMP-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const created = await tx.stockTransfer.create({
+        data: {
+          number: placeholder,
+          date: new Date(date),
+          vehicleId: vehicleId ? parseInt(vehicleId, 10) : null,
+          driverName: driverName ? String(driverName).trim() : null,
+          remarks: remarks ? String(remarks).trim() : null,
+          qty: totalQty,
+          freightCharge: freight,
+          unloadingCharge: unloading,
+          items: { create: preparedItems }
+        }
+      });
+      const seqNumber = `TRF-${String(created.id).padStart(4, '0')}`;
+      const transfer = await tx.stockTransfer.update({
+        where: { id: created.id },
+        data: { number: seqNumber },
+        include: { items: { include: { fromGodown: true, toGodown: true } }, vehicle: true }
+      });
+
+      await writeAuditLog(tx, req, {
+        module: 'Transfer',
+        action: 'CREATE',
+        recordId: transfer.id,
+        targetDate: date,
+        summary: extraTotal > 0
+          ? `Transferred ${totalQty} qty across ${preparedItems.length} item(s) (${transfer.number}, +₹${extraTotal.toFixed(2)} freight/unloading)`
+          : `Transferred ${totalQty} qty across ${preparedItems.length} item(s) (${transfer.number})`,
+        afterData: {
+          id: transfer.id,
+          number: transfer.number,
+          qty: totalQty,
+          freightCharge: freight,
+          unloadingCharge: unloading,
+          items: preparedItems.map((i) => ({ product: i.product, qty: i.qty, fromGodownId: i.fromGodownId, toGodownId: i.toGodownId, freightShare: i.freightShare }))
+        }
+      });
 
       return transfer;
     });
     res.json(result);
   } catch (err) {
     res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/transfers/:id', async (req, res) => {
+  try {
+    const allowed = await canAccessModule(req, 'transfers', 'delete');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+    const transferId = parseInt(req.params.id, 10);
+
+    await prisma.$transaction(async (tx) => {
+      const transfer = await tx.stockTransfer.findUnique({
+        where: { id: transferId },
+        include: { items: true }
+      });
+      if (!transfer) throw new Error('Stock transfer record not found.');
+
+      for (const item of transfer.items) {
+        const destStock = await tx.stockLedger.findUnique({
+          where: { godownId_product: { godownId: item.toGodownId, product: item.product } }
+        });
+        if (!destStock || destStock.qty < item.qty) {
+          throw new Error(
+            `Cannot reverse ${transfer.number}: "${item.product}" in destination godown only has ${destStock?.qty || 0} left (need ${item.qty}).`
+          );
+        }
+
+        const lineValue = Number(item.value || 0);
+        const destReverseValue = Number((lineValue + Number(item.freightShare || 0)).toFixed(2));
+        const unitRate = Number(item.rate || 0);
+        const nextDestQty = destStock.qty - item.qty;
+        const nextDestValue = nextDestQty > 0 ? Math.max(0, Number((parseFloat(destStock.value) - destReverseValue).toFixed(2))) : 0;
+
+        await tx.stockLedger.update({
+          where: { id: destStock.id },
+          data: {
+            qty: nextDestQty,
+            value: nextDestValue,
+            avgRate: nextDestQty > 0 ? nextDestValue / nextDestQty : unitRate
+          }
+        });
+
+        const srcStock = await tx.stockLedger.findUnique({
+          where: { godownId_product: { godownId: item.fromGodownId, product: item.product } }
+        });
+        if (srcStock) {
+          const nextSrcQty = srcStock.qty + item.qty;
+          const nextSrcValue = Number((parseFloat(srcStock.value) + lineValue).toFixed(2));
+          await tx.stockLedger.update({
+            where: { id: srcStock.id },
+            data: {
+              qty: nextSrcQty,
+              value: nextSrcValue,
+              avgRate: nextSrcQty > 0 ? nextSrcValue / nextSrcQty : unitRate
+            }
+          });
+        } else {
+          await tx.stockLedger.create({
+            data: {
+              godownId: item.fromGodownId,
+              productId: item.productId || null,
+              product: item.product,
+              qty: item.qty,
+              value: lineValue,
+              avgRate: unitRate
+            }
+          });
+        }
+      }
+
+      await tx.stockTransfer.delete({ where: { id: transfer.id } });
+      await writeAuditLog(tx, req, {
+        module: 'Transfer',
+        action: 'DELETE',
+        recordId: transfer.id,
+        targetDate: transfer.date,
+        summary: `Reversed stock transfer ${transfer.number} (${transfer.qty} qty restored to source godown)`,
+        beforeData: {
+          id: transfer.id,
+          number: transfer.number,
+          qty: transfer.qty,
+          items: transfer.items.map((i) => ({ product: i.product, qty: i.qty, fromGodownId: i.fromGodownId, toGodownId: i.toGodownId }))
+        }
+      });
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    const code = err.message === 'Stock transfer record not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
   }
 });
 
@@ -1334,11 +2461,16 @@ app.get('/api/history/invoices', async (req, res) => {
 
 app.get('/api/history/purchases', async (req, res) => {
   try {
-    const allowed = await canAccessModule(req, 'reports', 'view');
+    const allowed =
+      (await canAccessModule(req, 'purchase', 'view')) ||
+      (await canAccessModule(req, 'reports', 'view'));
     if (!allowed) return res.status(403).json({ error: 'Access denied.' });
     const purchases = await prisma.purchase.findMany({
       orderBy: { date: 'desc' },
-      include: { items: { include: { godown: true } } }
+      include: {
+        items: { include: { godown: true } },
+        inwardTrip: { select: { id: true, number: true } }
+      }
     });
     res.json(purchases);
   } catch (err) {
@@ -1348,7 +2480,9 @@ app.get('/api/history/purchases', async (req, res) => {
 
 app.get('/api/history/transfers', async (req, res) => {
   try {
-    const allowed = await canAccessModule(req, 'reports', 'view');
+    const allowed =
+      (await canAccessModule(req, 'transfers', 'view')) ||
+      (await canAccessModule(req, 'reports', 'view'));
     if (!allowed) return res.status(403).json({ error: 'Access denied.' });
     const [transfers, dispatches, products] = await Promise.all([
       prisma.stockTransfer.findMany({

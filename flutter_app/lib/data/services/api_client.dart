@@ -87,7 +87,11 @@ abstract class ApiClient {
   Future<Map<String, dynamic>> togglePurchaseStatus(int id, String status);
   Future<List<dynamic>> getStockLedger();
   Future<Map<String, dynamic>> saveTransfer(Map<String, dynamic> payload);
+  Future<void> reverseTransfer(int id);
   Future<List<dynamic>> getTransferHistory();
+  Future<List<dynamic>> getInwardTrips();
+  Future<Map<String, dynamic>> saveInwardTrip(Map<String, dynamic> payload);
+  Future<void> reverseInwardTrip(int id);
 
   // Employees & Advances & Payroll
   Future<List<dynamic>> getEmployees();
@@ -743,9 +747,37 @@ class HttpApiClient implements ApiClient {
   }
 
   @override
+  Future<void> reverseTransfer(int id) async {
+    await _send(method: 'DELETE', path: '/transfers/$id');
+  }
+
+  @override
   Future<List<dynamic>> getTransferHistory() async {
     final res = await _send(method: 'GET', path: '/history/transfers');
     return _asList(res);
+  }
+
+  @override
+  Future<List<dynamic>> getInwardTrips() async {
+    final res = await _send(method: 'GET', path: '/inward-trips');
+    return _asList(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> saveInwardTrip(
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await _send(
+      method: 'POST',
+      path: '/inward-trips',
+      body: payload,
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<void> reverseInwardTrip(int id) async {
+    await _send(method: 'DELETE', path: '/inward-trips/$id');
   }
 
   @override

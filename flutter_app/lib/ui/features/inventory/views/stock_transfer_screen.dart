@@ -23,6 +23,8 @@ class StockTransferScreen extends StatefulWidget {
 
 class _StockTransferScreenState extends State<StockTransferScreen> {
   final TextEditingController _remarksCtrl = TextEditingController();
+  final TextEditingController _freightCtrl = TextEditingController();
+  final TextEditingController _unloadingCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -35,6 +37,8 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
   @override
   void dispose() {
     _remarksCtrl.dispose();
+    _freightCtrl.dispose();
+    _unloadingCtrl.dispose();
     super.dispose();
   }
 
@@ -43,6 +47,17 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
       _remarksCtrl.value = TextEditingValue(
         text: value,
         selection: TextSelection.collapsed(offset: value.length),
+      );
+    }
+  }
+
+  void _syncDouble(TextEditingController ctrl, double value) {
+    final parsed = double.tryParse(ctrl.text.trim()) ?? 0;
+    if ((parsed - value).abs() > 0.001) {
+      final next = value == 0 ? '' : value.toStringAsFixed(2);
+      ctrl.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
       );
     }
   }
@@ -82,6 +97,8 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
         builder: (context, _) {
           final vm = widget.viewModel;
           _syncRemarks(vm.remarks);
+          _syncDouble(_freightCtrl, vm.freightCharge);
+          _syncDouble(_unloadingCtrl, vm.unloadingCharge);
 
           if (vm.isLoading && vm.godowns.isEmpty && vm.vehicles.isEmpty) {
             return const Center(child: CircularProgressIndicator());
@@ -231,6 +248,34 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                             prefixIcon: Icon(Icons.notes_outlined, size: 18),
                           ),
                         ),
+                        TextField(
+                          controller: _freightCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (val) => vm.setFreightCharge(
+                            double.tryParse(val.trim()) ?? 0,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Transfer Freight (₹)',
+                            hintText: '0.00',
+                            prefixText: '₹',
+                          ),
+                        ),
+                        TextField(
+                          controller: _unloadingCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (val) => vm.setUnloadingCharge(
+                            double.tryParse(val.trim()) ?? 0,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Unloading / Loading (₹)',
+                            hintText: '0.00',
+                            prefixText: '₹',
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -339,6 +384,13 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                               accentColor: ErpTheme.slate700,
                               icon: Icons.currency_rupee_rounded,
                             ),
+                            if (vm.totalExtraFreight > 0)
+                              ErpStatTile(
+                                label: 'Dest Landed (+Freight)',
+                                value: formatInr(vm.totalLandedValue),
+                                accentColor: ErpTheme.ordersEmerald,
+                                icon: Icons.local_shipping_outlined,
+                              ),
                           ],
                         ),
                       ),

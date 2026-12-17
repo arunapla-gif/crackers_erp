@@ -30,6 +30,7 @@ class ProductMasterViewModel extends ChangeNotifier {
   String _boxesPerCase = '1';
   String _unitQty = '1';
   String _unit = 'Case';
+  String? _packUnit;
   String _status = 'Active';
   int? _factoryAliasId;
 
@@ -175,6 +176,7 @@ class ProductMasterViewModel extends ChangeNotifier {
     _boxesPerCase = p.boxesPerCase.toString();
     _unitQty = p.unitQty.toString();
     _unit = p.unit;
+    _packUnit = p.packUnit;
     _status = p.status;
     _factoryAliasId = p.factoryAliasId;
     _errorMessage = null;
@@ -194,6 +196,7 @@ class ProductMasterViewModel extends ChangeNotifier {
     _boxesPerCase = '1';
     _unitQty = '1';
     _unit = 'Case';
+    _packUnit = null;
     _status = 'Active';
     _factoryAliasId = null;
     _errorMessage = null;
@@ -241,6 +244,7 @@ class ProductMasterViewModel extends ChangeNotifier {
           boxesPerCase: (int.tryParse(_boxesPerCase.trim()) ?? 1).clamp(1, 999999),
           unitQty: (int.tryParse(_unitQty.trim()) ?? 1).clamp(1, 999999),
           unit: _unit,
+          packUnit: _packUnit,
           status: _status,
           factoryAliasId: _factoryAliasId,
         ),
@@ -304,6 +308,7 @@ class ProductMasterViewModel extends ChangeNotifier {
     _boxesPerCase = '1';
     _unitQty = '1';
     _unit = 'Case';
+    _packUnit = null;
     _status = 'Active';
     _factoryAliasId = null;
     _errorMessage = null;

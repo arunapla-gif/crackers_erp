@@ -11,6 +11,7 @@ import 'package:crackers_erp/ui/features/admin/view_models/eway_bill_report_view
 import 'package:crackers_erp/ui/features/admin/view_models/user_master_view_model.dart';
 import 'package:crackers_erp/ui/features/legacy/view_models/legacy_view_model.dart';
 import 'package:crackers_erp/ui/features/masters/view_models/godown_master_view_model.dart';
+import 'package:crackers_erp/ui/features/masters/view_models/product_master_view_model.dart';
 import 'package:crackers_erp/ui/features/masters/views/godown_master_screen.dart';
 
 import '../../support/fakes.dart';
@@ -398,6 +399,47 @@ void main() {
       expect(find.text('EDITING: FACTORY RM STORE'), findsOneWidget);
       expect(find.text('Update Godown'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('ProductMasterViewModel', () {
+    test('preserves packUnit and updates existing product by ID without duplicating', () async {
+      final api = FakeApiClient(
+        products: [
+          {
+            'id': 31,
+            'code': 'RM002',
+            'name': '1K_PC_BOX_SK',
+            'type': 'RM',
+            'category': 'Packing Boxes',
+            'hsn': '4819',
+            'tax': 18.0,
+            'rate': 3.20,
+            'boxesPerCase': 1,
+            'unit_qty': 50,
+            'unit': 'Pcs',
+            'pack_unit': 'Bundle',
+            'status': 'Active',
+          },
+        ],
+      );
+      final vm = ProductMasterViewModel(
+        masterRepository: MasterRepository(apiClient: api),
+      );
+      addTearDown(vm.dispose);
+
+      await vm.initialize();
+      final original = vm.products.firstWhere((p) => p.id == 31);
+      vm.editProduct(original);
+      vm.updateField(name: '1K_PC_BOX_SK_V2', rate: '3.50');
+
+      expect(await vm.saveProduct(), isTrue);
+      expect(vm.products.length, equals(1));
+      final updated = vm.products.first;
+      expect(updated.id, equals(31));
+      expect(updated.name, equals('1K_PC_BOX_SK_V2'));
+      expect(updated.packUnit, equals('Bundle'));
+      expect(updated.unitQty, equals(50));
     });
   });
 }

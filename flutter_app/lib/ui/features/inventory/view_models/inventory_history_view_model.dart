@@ -25,7 +25,9 @@ class InventoryHistoryViewModel extends ChangeNotifier {
   List<Product> _products = const [];
 
   bool _isLoading = false;
+  int? _reversingTransferId;
   String? _errorMessage;
+  String? _statusMessage;
   bool _disposed = false;
 
   InventoryHistoryTab get activeTab => _activeTab;
@@ -34,7 +36,9 @@ class InventoryHistoryViewModel extends ChangeNotifier {
   List<StockTransferRecord> get transfers => _transfers;
   List<Product> get products => _products;
   bool get isLoading => _isLoading;
+  int? get reversingTransferId => _reversingTransferId;
   String? get errorMessage => _errorMessage;
+  String? get statusMessage => _statusMessage;
 
   Product? findProduct({int? productId, required String productName}) {
     final lowerName = productName.trim().toLowerCase();
@@ -119,6 +123,38 @@ class InventoryHistoryViewModel extends ChangeNotifier {
     _safeNotify();
   }
 
+  Future<bool> reverseTransfer(StockTransferRecord transfer) async {
+    _reversingTransferId = transfer.id;
+    _errorMessage = null;
+    _statusMessage = null;
+    _safeNotify();
+
+    try {
+      await _inventoryRepository.reverseTransfer(transfer.id);
+      _transfers = await _inventoryRepository.fetchTransferHistory();
+      _statusMessage =
+          'Reversed transfer ${transfer.number}. Stock restored to source godown.';
+      return true;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      return false;
+    } catch (_) {
+      _errorMessage = 'Failed to reverse stock transfer.';
+      return false;
+    } finally {
+      _reversingTransferId = null;
+      _safeNotify();
+    }
+  }
+
+  void clearMessages() {
+    if (_errorMessage != null || _statusMessage != null) {
+      _errorMessage = null;
+      _statusMessage = null;
+      _safeNotify();
+    }
+  }
+
   void reset() {
     _activeTab = InventoryHistoryTab.purchases;
     _searchQuery = '';
@@ -126,7 +162,9 @@ class InventoryHistoryViewModel extends ChangeNotifier {
     _transfers = const [];
     _products = const [];
     _isLoading = false;
+    _reversingTransferId = null;
     _errorMessage = null;
+    _statusMessage = null;
     _safeNotify();
   }
 

@@ -56,10 +56,31 @@ class InventoryRepository {
     return StockTransferRecord.fromJson(raw);
   }
 
+  Future<void> reverseTransfer(int id) {
+    return _apiClient.reverseTransfer(id);
+  }
+
   Future<List<StockTransferRecord>> fetchTransferHistory() async {
     final raw = await _apiClient.getTransferHistory();
     if (raw.length < 60) return _parseTransfers(raw);
     return compute(_parseTransfers, raw);
+  }
+
+  Future<List<InwardTripRecord>> fetchInwardTrips() async {
+    final raw = await _apiClient.getInwardTrips();
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(InwardTripRecord.fromJson)
+        .toList();
+  }
+
+  Future<InwardTripRecord> saveInwardTrip(Map<String, dynamic> payload) async {
+    final raw = await _apiClient.saveInwardTrip(payload);
+    return InwardTripRecord.fromJson(raw);
+  }
+
+  Future<void> reverseInwardTrip(int id) {
+    return _apiClient.reverseInwardTrip(id);
   }
 }
 

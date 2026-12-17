@@ -7,6 +7,7 @@ import 'package:crackers_erp/data/repositories/master_repository.dart';
 import 'package:crackers_erp/data/repositories/payroll_repository.dart';
 import 'package:crackers_erp/domain/models/supplier.dart';
 import 'package:crackers_erp/ui/features/hr/view_models/payroll_view_model.dart';
+import 'package:crackers_erp/ui/features/inventory/view_models/inventory_history_view_model.dart';
 import 'package:crackers_erp/ui/features/inventory/view_models/purchase_view_model.dart';
 import 'package:crackers_erp/ui/features/inventory/view_models/transfer_view_model.dart';
 import 'package:crackers_erp/ui/features/inventory/views/purchase_entry_screen.dart';
@@ -152,6 +153,80 @@ void main() {
       expect(vm.rows.first.looseQty, equals(18));
       expect(vm.rows.first.qtyPerPack, equals(50));
       expect(vm.rows.first.qty, equals(518));
+      vm.cancelEdit();
+
+      // Auto-fill godown on addRow + duplicate bill detection + history search
+      vm.selectSupplier(Supplier.fromJson(api.suppliersData.first));
+      vm.setBillNo('INV-999');
+      api.purchasesData.add({
+        'id': 99,
+        'number': 'PUR-0099',
+        'date': '2026-12-17',
+        'supplier': api.suppliersData.first['name'],
+        'billNo': 'INV-999',
+        'qty': 10,
+        'value': 100.0,
+        'status': 'Active',
+        'items': <Map<String, dynamic>>[],
+      });
+      await vm.loadAll();
+      expect(vm.duplicateBillMatch?.number, equals('PUR-0099'));
+
+      vm.setHistorySearchQuery('INV-999');
+      expect(vm.filteredHistory.length, equals(1));
+      expect(vm.filteredHistory.first.number, equals('PUR-0099'));
+
+      vm.selectRowGodown(vm.rows.first.localId, vm.godowns.first);
+      vm.addRow();
+      expect(vm.rows.last.godownId, equals(vm.godowns.first.id));
+
+      // Round-Off & Last Purchase Rate hint
+      vm.selectRowProduct(vm.rows.first.localId, boxProduct);
+      vm.updateRowNumbers(vm.rows.first.localId, packs: 1, looseQty: 1, rate: 3.33);
+      vm.autoRoundOffToNearestRupee();
+      expect(vm.grandTotal % 1, closeTo(0.0, 0.001));
+
+      // Inward Trip linking 2 purchases + Reversal
+      api.purchasesData.add({
+        'id': 100,
+        'number': 'PUR-0100',
+        'date': '2026-12-17',
+        'supplier': 'Sivakasi Offset Printers',
+        'billNo': 'INV-100',
+        'qty': 100,
+        'subtotal': 20000.0,
+        'discount': 0.0,
+        'value': 23600.0,
+        'status': 'Active',
+        'items': <Map<String, dynamic>>[
+          {
+            'id': 1,
+            'godownId': 1,
+            'productId': 31,
+            'product': '1K_PC_BOX_SK',
+            'qty': 100,
+            'rate': 3.20,
+            'amount': 20000.0,
+          }
+        ],
+      });
+      await vm.loadAll();
+      final rateHint = vm.lastPurchaseRateFor(boxProduct);
+      expect(rateHint?.rate, closeTo(3.20, 0.01));
+
+      vm.selectTripVehicle(vm.vehicles.first);
+      vm.setVehicleRent(1500);
+      vm.setUnloadingCharge(300);
+      vm.toggleTripPurchase(100);
+      expect(vm.totalTripCharge, closeTo(1800.0, 0.01));
+      expect(await vm.saveInwardTrip(), isTrue);
+      expect(vm.inwardTrips.length, equals(1));
+      expect(vm.inwardTrips.first.number, equals('TRIP-0001'));
+      expect(vm.unlinkedActivePurchases.any((p) => p.id == 100), isFalse);
+
+      expect(await vm.reverseInwardTrip(vm.inwardTrips.first), isTrue);
+      expect(vm.inwardTrips, isEmpty);
+      expect(vm.unlinkedActivePurchases.any((p) => p.id == 100), isTrue);
     });
   });
 
@@ -292,8 +367,25 @@ void main() {
       expect(vm.rows[1].packs, equals(3));
       expect(vm.rows[1].looseQty, equals(8));
 
+      vm.setFreightCharge(200);
+      vm.setUnloadingCharge(50);
+      expect(vm.totalExtraFreight, closeTo(250.0, 0.01));
       expect(await vm.saveTransfer(), isTrue);
       expect(api.lastSavedTransferPayload?['qty'], equals(518));
+      expect(api.lastSavedTransferPayload?['freightCharge'], closeTo(200.0, 0.01));
+      expect(api.lastSavedTransferPayload?['unloadingCharge'], closeTo(50.0, 0.01));
+
+      // Reverse transfer from InventoryHistoryViewModel removes transfer
+      final histVm = InventoryHistoryViewModel(
+        inventoryRepository: InventoryRepository(apiClient: api),
+        masterRepository: MasterRepository(apiClient: api),
+      );
+      addTearDown(histVm.dispose);
+      await histVm.loadAll();
+      expect(histVm.transfers.length, equals(1));
+      expect(await histVm.reverseTransfer(histVm.transfers.first), isTrue);
+      expect(histVm.transfers, isEmpty);
+      expect(histVm.statusMessage, contains('Reversed transfer'));
     });
   });
 

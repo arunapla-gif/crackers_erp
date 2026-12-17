@@ -132,6 +132,8 @@ class TransferViewModel extends ChangeNotifier {
   Vehicle? _selectedVehicle;
   String _driverName = '';
   String _remarks = '';
+  double _freightCharge = 0.0;
+  double _unloadingCharge = 0.0;
 
   int _nextLocalId = 1;
   late List<TransferLineDraft> _rows = [_createDefaultRow()];
@@ -153,6 +155,12 @@ class TransferViewModel extends ChangeNotifier {
   Vehicle? get selectedVehicle => _selectedVehicle;
   String get driverName => _driverName;
   String get remarks => _remarks;
+  double get freightCharge => _freightCharge;
+  double get unloadingCharge => _unloadingCharge;
+  double get totalExtraFreight =>
+      double.parse((_freightCharge + _unloadingCharge).toStringAsFixed(2));
+  double get totalLandedValue =>
+      double.parse((totalValue + totalExtraFreight).toStringAsFixed(2));
   List<VehicleDriver> get availableDrivers =>
       _selectedVehicle?.drivers ?? const [];
   List<TransferLineDraft> get rows => List.unmodifiable(_rows);
@@ -285,6 +293,16 @@ class TransferViewModel extends ChangeNotifier {
 
   void setRemarks(String value) {
     _remarks = value;
+    _safeNotify();
+  }
+
+  void setFreightCharge(double value) {
+    _freightCharge = value < 0 ? 0 : value;
+    _safeNotify();
+  }
+
+  void setUnloadingCharge(double value) {
+    _unloadingCharge = value < 0 ? 0 : value;
     _safeNotify();
   }
 
@@ -433,21 +451,26 @@ class TransferViewModel extends ChangeNotifier {
     final savedNum = _transferNumber;
 
     try {
-      await _inventoryRepository.saveTransfer({
+      final saved = await _inventoryRepository.saveTransfer({
         'number': _transferNumber,
         'date': isoDate,
         'vehicleId': _selectedVehicle!.id,
         'driverName': _driverName.trim(),
         'remarks': _remarks.trim(),
+        'freightCharge': double.parse(_freightCharge.toStringAsFixed(2)),
+        'unloadingCharge': double.parse(_unloadingCharge.toStringAsFixed(2)),
         'qty': totalQty,
         'items': _rows.map((r) => r.toPayload()).toList(),
       });
 
+      final finalNumber = saved.number.isNotEmpty ? saved.number : savedNum;
       _transferNumber = _generateNumber();
       _remarks = '';
+      _freightCharge = 0.0;
+      _unloadingCharge = 0.0;
       _rows = [_createDefaultRow()];
       _stockLedger = await _inventoryRepository.fetchStockLedger();
-      _statusMessage = 'Transfer $savedNum completed! Stock ledger updated.';
+      _statusMessage = 'Transfer $finalNumber completed! Stock ledger updated.';
       return true;
     } on ApiException catch (e) {
       _errorMessage = e.message;
@@ -479,6 +502,8 @@ class TransferViewModel extends ChangeNotifier {
     _selectedVehicle = null;
     _driverName = '';
     _remarks = '';
+    _freightCharge = 0.0;
+    _unloadingCharge = 0.0;
     _rows = [_createDefaultRow()];
     _isLoading = false;
     _isSaving = false;

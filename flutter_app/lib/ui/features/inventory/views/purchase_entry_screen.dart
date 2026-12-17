@@ -7,6 +7,7 @@ import 'package:crackers_erp/domain/models/godown.dart';
 import 'package:crackers_erp/domain/models/product.dart';
 import 'package:crackers_erp/domain/models/purchase.dart';
 import 'package:crackers_erp/domain/models/supplier.dart';
+import 'package:crackers_erp/domain/models/vehicle.dart';
 import 'package:crackers_erp/ui/core/adaptive_shell.dart';
 import 'package:crackers_erp/ui/core/erp_crud_widgets.dart';
 import 'package:crackers_erp/ui/core/erp_status_widgets.dart';
@@ -24,6 +25,13 @@ class PurchaseEntryScreen extends StatefulWidget {
 
 class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
   final TextEditingController _billNoCtrl = TextEditingController();
+  final TextEditingController _roundOffCtrl = TextEditingController();
+  final TextEditingController _historySearchCtrl = TextEditingController();
+  final TextEditingController _vehicleLabelCtrl = TextEditingController();
+  final TextEditingController _driverNameCtrl = TextEditingController();
+  final TextEditingController _vehicleRentCtrl = TextEditingController();
+  final TextEditingController _unloadingCtrl = TextEditingController();
+  final TextEditingController _tripRemarksCtrl = TextEditingController();
   final ScrollController _scrollController = ScrollController();
 
   @override
@@ -37,16 +45,49 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
   @override
   void dispose() {
     _billNoCtrl.dispose();
+    _roundOffCtrl.dispose();
+    _historySearchCtrl.dispose();
+    _vehicleLabelCtrl.dispose();
+    _driverNameCtrl.dispose();
+    _vehicleRentCtrl.dispose();
+    _unloadingCtrl.dispose();
+    _tripRemarksCtrl.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
-  void _syncBillNo(String value) {
-    if (_billNoCtrl.text != value) {
-      _billNoCtrl.value = TextEditingValue(
+  void _syncText(TextEditingController ctrl, String value) {
+    if (ctrl.text != value) {
+      ctrl.value = TextEditingValue(
         text: value,
         selection: TextSelection.collapsed(offset: value.length),
       );
+    }
+  }
+
+  void _syncDoubleCtrl(TextEditingController ctrl, double value) {
+    final parsed = double.tryParse(ctrl.text.trim()) ?? 0;
+    if ((parsed - value).abs() > 0.001) {
+      final next = value == 0 ? '' : value.toStringAsFixed(2);
+      ctrl.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
+    }
+  }
+
+  void _syncBillNo(String value) => _syncText(_billNoCtrl, value);
+
+  Future<void> _pickTripDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: widget.viewModel.tripDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(now.year + 2),
+    );
+    if (picked != null && mounted) {
+      widget.viewModel.setTripDate(picked);
     }
   }
 
@@ -119,6 +160,12 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
         builder: (context, _) {
           final vm = widget.viewModel;
           _syncBillNo(vm.billNo);
+          _syncDoubleCtrl(_roundOffCtrl, vm.roundOff);
+          _syncText(_vehicleLabelCtrl, vm.customVehicleLabel);
+          _syncText(_driverNameCtrl, vm.tripDriverName);
+          _syncDoubleCtrl(_vehicleRentCtrl, vm.vehicleRent);
+          _syncDoubleCtrl(_unloadingCtrl, vm.unloadingCharge);
+          _syncText(_tripRemarksCtrl, vm.tripRemarks);
 
           if (vm.isLoading && vm.rawMaterials.isEmpty && vm.history.isEmpty) {
             return const Center(child: CircularProgressIndicator());
@@ -147,221 +194,324 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
             orElse: () => null,
           );
 
-          return RefreshIndicator(
-            onRefresh: vm.loadAll,
-            child: ListView(
-              controller: _scrollController,
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          return DefaultTabController(
+            length: 2,
+            child: Column(
               children: [
-                ErpSectionHeaderBar(
-                  title: vm.isEditing
-                      ? 'Edit Purchase (${vm.purchaseNumber})'
-                      : 'Purchase Entry (Inward Stock)',
-                  subtitle:
-                      'Record raw material purchases directly into godown stock ledger.',
-                  accentColor: ErpTheme.purchasesOrange,
-                  actions: [
-                    if (vm.isEditing)
-                      OutlinedButton.icon(
-                        onPressed: vm.cancelEdit,
-                        icon: const Icon(Icons.close, size: 16),
-                        label: const Text('Cancel Edit'),
+                Material(
+                  color: Colors.white,
+                  child: TabBar(
+                    labelColor: ErpTheme.purchasesOrangeDark,
+                    unselectedLabelColor: ErpTheme.slate500,
+                    indicatorColor: ErpTheme.purchasesOrange,
+                    labelStyle: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                    ),
+                    tabs: [
+                      const Tab(
+                        icon: Icon(Icons.receipt_long_outlined, size: 18),
+                        text: 'Purchase Bill',
                       ),
-                    IconButton(
-                      tooltip: 'Refresh',
-                      onPressed: vm.isLoading ? null : vm.loadAll,
-                      icon: const Icon(Icons.refresh_rounded),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (vm.errorMessage != null) ...[
-                  ErpErrorBanner(
-                    message: vm.errorMessage!,
-                    onDismiss: vm.clearMessages,
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                if (vm.statusMessage != null) ...[
-                  ErpSuccessBanner(
-                    message: vm.statusMessage!,
-                    onDismiss: vm.clearMessages,
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: ErpResponsiveFormGrid(
-                      minItemWidth: 230,
-                      children: [
-                        InputDecorator(
-                          decoration: const InputDecoration(
-                            labelText: 'Purchase No',
-                            prefixIcon: Icon(Icons.tag_rounded, size: 18),
-                          ),
-                          child: Text(
-                            vm.purchaseNumber,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: ErpTheme.slate900,
-                            ),
-                          ),
+                      Tab(
+                        icon: const Icon(
+                          Icons.local_shipping_outlined,
+                          size: 18,
                         ),
-                        InkWell(
-                          onTap: _pickDate,
-                          borderRadius: BorderRadius.circular(14),
-                          child: InputDecorator(
-                            decoration: const InputDecoration(
-                              labelText: 'Purchase Date',
-                              prefixIcon: Icon(
-                                Icons.calendar_today_outlined,
-                                size: 18,
-                              ),
-                            ),
-                            child: Text(
-                              DateFormat('dd MMM yyyy').format(vm.date),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: ErpTheme.slate900,
-                              ),
-                            ),
-                          ),
-                        ),
-                        SearchablePickerField<Supplier>(
-                          label: 'Supplier *',
-                          displayText: vm.supplierName,
-                          value: matchedSupplier,
-                          hintText: 'Select supplier',
-                          prefixIcon: Icons.factory_outlined,
-                          options: supplierOptions,
-                          customActionLabel: 'Use custom supplier',
-                          onCustomAction: (custom) => Supplier(
-                            id: -1,
-                            name: custom,
-                            type: 'Raw Material',
-                            status: 'Active',
-                          ),
-                          onSelected: (sup) {
-                            if (sup.id == -1) {
-                              vm.setCustomSupplierName(sup.name);
-                            } else {
-                              vm.selectSupplier(sup);
-                            }
-                          },
-                          onClear: () => vm.setCustomSupplierName(''),
-                        ),
-                        TextField(
-                          controller: _billNoCtrl,
-                          onChanged: vm.setBillNo,
-                          decoration: const InputDecoration(
-                            labelText: 'Supplier Bill No',
-                            hintText: 'e.g. INV-442',
-                            prefixIcon: Icon(Icons.receipt_outlined, size: 18),
-                          ),
-                        ),
-                      ],
-                    ),
+                        text: 'Inward Trip (${vm.inwardTrips.length})',
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
+                Expanded(
+                  child: TabBarView(
+                    children: [
+                      RefreshIndicator(
+                        onRefresh: vm.loadAll,
+                        child: ListView(
+                          controller: _scrollController,
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                           children: [
-                            const Expanded(
-                              child: Text(
-                                'Raw Material Line Items',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w800,
-                                  color: ErpTheme.slate900,
+                            ErpSectionHeaderBar(
+                              title: vm.isEditing
+                                  ? 'Edit Purchase (${vm.purchaseNumber})'
+                                  : 'Purchase Entry (Inward Stock)',
+                              subtitle:
+                                  'Record raw material purchases directly into godown stock ledger.',
+                              accentColor: ErpTheme.purchasesOrange,
+                              actions: [
+                                if (vm.isEditing)
+                                  OutlinedButton.icon(
+                                    onPressed: vm.cancelEdit,
+                                    icon: const Icon(Icons.close, size: 16),
+                                    label: const Text('Cancel Edit'),
+                                  ),
+                                IconButton(
+                                  tooltip: 'Refresh',
+                                  onPressed: vm.isLoading ? null : vm.loadAll,
+                                  icon: const Icon(Icons.refresh_rounded),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            if (vm.duplicateBillMatch != null) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: ErpTheme.purchasesOrangeSoft,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: ErpTheme.purchasesOrange.withValues(
+                                      alpha: 0.4,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.warning_amber_rounded,
+                                      color: ErpTheme.purchasesOrangeDark,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        'Bill "${vm.duplicateBillMatch!.billNo}" from ${vm.duplicateBillMatch!.supplier} already exists (${vm.duplicateBillMatch!.number}).',
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: ErpTheme.purchasesOrangeDark,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                            if (vm.errorMessage != null) ...[
+                              ErpErrorBanner(
+                                message: vm.errorMessage!,
+                                onDismiss: vm.clearMessages,
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                            if (vm.statusMessage != null) ...[
+                              ErpSuccessBanner(
+                                message: vm.statusMessage!,
+                                onDismiss: vm.clearMessages,
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                            Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: ErpResponsiveFormGrid(
+                                  minItemWidth: 230,
+                                  children: [
+                                    InputDecorator(
+                                      decoration: const InputDecoration(
+                                        labelText: 'Purchase No',
+                                        prefixIcon: Icon(
+                                          Icons.tag_rounded,
+                                          size: 18,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        vm.purchaseNumber,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          color: ErpTheme.slate900,
+                                        ),
+                                      ),
+                                    ),
+                                    InkWell(
+                                      onTap: _pickDate,
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: InputDecorator(
+                                        decoration: const InputDecoration(
+                                          labelText: 'Purchase Date',
+                                          prefixIcon: Icon(
+                                            Icons.calendar_today_outlined,
+                                            size: 18,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          DateFormat(
+                                            'dd MMM yyyy',
+                                          ).format(vm.date),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            color: ErpTheme.slate900,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    SearchablePickerField<Supplier>(
+                                      label: 'Supplier *',
+                                      displayText: vm.supplierName,
+                                      value: matchedSupplier,
+                                      hintText: 'Select supplier',
+                                      prefixIcon: Icons.factory_outlined,
+                                      options: supplierOptions,
+                                      customActionLabel: 'Use custom supplier',
+                                      onCustomAction: (custom) => Supplier(
+                                        id: -1,
+                                        name: custom,
+                                        type: 'Raw Material',
+                                        status: 'Active',
+                                      ),
+                                      onSelected: (sup) {
+                                        if (sup.id == -1) {
+                                          vm.setCustomSupplierName(sup.name);
+                                        } else {
+                                          vm.selectSupplier(sup);
+                                        }
+                                      },
+                                      onClear: () =>
+                                          vm.setCustomSupplierName(''),
+                                    ),
+                                    TextField(
+                                      controller: _billNoCtrl,
+                                      onChanged: vm.setBillNo,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Supplier Bill No',
+                                        hintText: 'e.g. INV-442',
+                                        prefixIcon: Icon(
+                                          Icons.receipt_outlined,
+                                          size: 18,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
-                            FilledButton.tonalIcon(
-                              onPressed: vm.addRow,
-                              icon: const Icon(Icons.add, size: 18),
-                              label: const Text('Add Item'),
+                            const SizedBox(height: 12),
+                            Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Expanded(
+                                          child: Text(
+                                            'Raw Material Line Items',
+                                            style: TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w800,
+                                              color: ErpTheme.slate900,
+                                            ),
+                                          ),
+                                        ),
+                                        FilledButton.tonalIcon(
+                                          onPressed: vm.addRow,
+                                          icon: const Icon(Icons.add, size: 18),
+                                          label: const Text('Add Item'),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 12),
+                                    ...vm.rows.asMap().entries.map((entry) {
+                                      final idx = entry.key;
+                                      final row = entry.value;
+                                      return Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 12,
+                                        ),
+                                        child: _PurchaseLineCard(
+                                          key: ValueKey(row.localId),
+                                          index: idx,
+                                          row: row,
+                                          rawMaterials: vm.rawMaterials,
+                                          godowns: vm.godowns,
+                                          lastRateLookup:
+                                              vm.lastPurchaseRateFor,
+                                          onSelectProduct: (p) =>
+                                              vm.selectRowProduct(
+                                                row.localId,
+                                                p,
+                                              ),
+                                          onSelectGodown: (g) =>
+                                              vm.selectRowGodown(
+                                                row.localId,
+                                                g,
+                                              ),
+                                          onUpdateNumbers: ({
+                                            int? packs,
+                                            int? looseQty,
+                                            double? rate,
+                                            double? discount,
+                                            double? taxRate,
+                                          }) => vm.updateRowNumbers(
+                                            row.localId,
+                                            packs: packs,
+                                            looseQty: looseQty,
+                                            rate: rate,
+                                            discount: discount,
+                                            taxRate: taxRate,
+                                          ),
+                                          onUpdateTotalQty: (totalQty) =>
+                                              vm.updateRowTotalQty(
+                                                row.localId,
+                                                totalQty,
+                                              ),
+                                          onRemove: () =>
+                                              vm.removeRow(row.localId),
+                                        ),
+                                      );
+                                    }),
+                                    OutlinedButton.icon(
+                                      onPressed: vm.addRow,
+                                      icon: const Icon(
+                                        Icons.add_circle_outline,
+                                      ),
+                                      label: const Text('Add Material Row'),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
+                            const SizedBox(height: 12),
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final wide = constraints.maxWidth >= 820;
+                                final summaryCard = _buildSummaryCard(vm);
+                                final actionCard = _buildGrandTotalCard(vm);
+                                if (!wide) {
+                                  return Column(
+                                    children: [
+                                      summaryCard,
+                                      const SizedBox(height: 12),
+                                      actionCard,
+                                    ],
+                                  );
+                                }
+                                return Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(flex: 7, child: summaryCard),
+                                    const SizedBox(width: 12),
+                                    Expanded(flex: 5, child: actionCard),
+                                  ],
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 20),
+                            _buildHistorySection(vm),
                           ],
                         ),
-                        const SizedBox(height: 12),
-                        ...vm.rows.asMap().entries.map((entry) {
-                          final idx = entry.key;
-                          final row = entry.value;
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: _PurchaseLineCard(
-                              key: ValueKey(row.localId),
-                              index: idx,
-                              row: row,
-                              rawMaterials: vm.rawMaterials,
-                              godowns: vm.godowns,
-                              onSelectProduct: (p) =>
-                                  vm.selectRowProduct(row.localId, p),
-                              onSelectGodown: (g) =>
-                                  vm.selectRowGodown(row.localId, g),
-                              onUpdateNumbers: ({
-                                int? packs,
-                                int? looseQty,
-                                double? rate,
-                                double? discount,
-                                double? taxRate,
-                              }) => vm.updateRowNumbers(
-                                row.localId,
-                                packs: packs,
-                                looseQty: looseQty,
-                                rate: rate,
-                                discount: discount,
-                                taxRate: taxRate,
-                              ),
-                              onUpdateTotalQty: (totalQty) =>
-                                  vm.updateRowTotalQty(row.localId, totalQty),
-                              onRemove: () => vm.removeRow(row.localId),
-                            ),
-                          );
-                        }),
-                        OutlinedButton.icon(
-                          onPressed: vm.addRow,
-                          icon: const Icon(Icons.add_circle_outline),
-                          label: const Text('Add Material Row'),
-                        ),
-                      ],
-                    ),
+                      ),
+                      _buildInwardTripTab(vm),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final wide = constraints.maxWidth >= 820;
-                    final summaryCard = _buildSummaryCard(vm);
-                    final actionCard = _buildGrandTotalCard(vm);
-                    if (!wide) {
-                      return Column(
-                        children: [
-                          summaryCard,
-                          const SizedBox(height: 12),
-                          actionCard,
-                        ],
-                      );
-                    }
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(flex: 7, child: summaryCard),
-                        const SizedBox(width: 12),
-                        Expanded(flex: 5, child: actionCard),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 20),
-                _buildHistorySection(vm),
               ],
             ),
           );
@@ -446,6 +596,32 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _roundOffCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                      signed: true,
+                    ),
+                    onChanged: (val) =>
+                        vm.setRoundOff(double.tryParse(val.trim()) ?? 0),
+                    decoration: const InputDecoration(
+                      labelText: 'Round-Off (₹)',
+                      hintText: 'e.g. 0.37 or -0.37',
+                      prefixText: '₹',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: vm.autoRoundOffToNearestRupee,
+                  child: const Text('Auto Round'),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -521,6 +697,7 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
   }
 
   Widget _buildHistorySection(PurchaseViewModel vm) {
+    final visibleHistory = vm.filteredHistory;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -545,7 +722,7 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
                   ),
                 ),
                 Text(
-                  '${vm.history.length} records',
+                  '${visibleHistory.length} / ${vm.history.length}',
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -554,15 +731,39 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
                 ),
               ],
             ),
+            if (vm.history.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              TextField(
+                controller: _historySearchCtrl,
+                onChanged: vm.setHistorySearchQuery,
+                decoration: InputDecoration(
+                  hintText: 'Search by Purchase No, Supplier, or Bill No...',
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  suffixIcon: _historySearchCtrl.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 18),
+                          onPressed: () {
+                            _historySearchCtrl.clear();
+                            vm.setHistorySearchQuery('');
+                          },
+                        )
+                      : null,
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
-            if (vm.history.isEmpty)
-              const ErpEmptyState(
+            if (visibleHistory.isEmpty)
+              ErpEmptyState(
                 icon: Icons.shopping_cart_outlined,
-                title: 'No Purchases Recorded Yet',
-                subtitle: 'Saved inward purchases will appear here.',
+                title: vm.history.isEmpty
+                    ? 'No Purchases Recorded Yet'
+                    : 'No Matching Purchases',
+                subtitle: vm.history.isEmpty
+                    ? 'Saved inward purchases will appear here.'
+                    : 'Try another Purchase No, Supplier, or Bill No.',
               )
             else
-              ...vm.history.map((purchase) {
+              ...visibleHistory.map((purchase) {
                 final taxLabel = purchase.igst > 0
                     ? 'IGST: ${formatInr(purchase.igst)}'
                     : 'C+S: ${formatInr(purchase.cgst + purchase.sgst)}';
@@ -597,6 +798,15 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
                               ),
                             ),
                           ),
+                          if (purchase.inwardTripNumber != null) ...[
+                            const SizedBox(width: 6),
+                            ErpBadge(
+                              label: purchase.inwardTripNumber!,
+                              backgroundColor: ErpTheme.godownTealSoft,
+                              foregroundColor: ErpTheme.godownTealDark,
+                            ),
+                          ],
+                          const SizedBox(width: 6),
                           ErpBadge(
                             label: purchase.status,
                             backgroundColor: purchase.isActive
@@ -675,16 +885,18 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
                             ),
                           ),
                           const Spacer(),
-                          OutlinedButton.icon(
-                            onPressed: () => _startEdit(purchase),
-                            icon: const Icon(Icons.edit_outlined, size: 16),
-                            label: const Text('Edit'),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton.icon(
-                            onPressed: busyToggle
-                                ? null
-                                : () => _confirmToggleStatus(purchase),
+                          if (purchase.isActive && !purchase.isLinkedToTrip)
+                            OutlinedButton.icon(
+                              onPressed: () => _startEdit(purchase),
+                              icon: const Icon(Icons.edit_outlined, size: 16),
+                              label: const Text('Edit'),
+                            ),
+                          if (!purchase.isLinkedToTrip) ...[
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              onPressed: busyToggle
+                                  ? null
+                                  : () => _confirmToggleStatus(purchase),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: purchase.isActive
                                   ? ErpTheme.dangerRose
@@ -708,6 +920,7 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
                               purchase.isActive ? 'Disable' : 'Enable',
                             ),
                           ),
+                          ],
                         ],
                       ),
                     ],
@@ -719,6 +932,406 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
       ),
     );
   }
+
+  Widget _buildInwardTripTab(PurchaseViewModel vm) {
+    final unlinked = vm.unlinkedActivePurchases;
+    final totalTrip = vm.totalTripCharge;
+    final totalNetSelected = vm.selectedTripBillsNetTotal;
+
+    final vehicleOptions = vm.vehicles
+        .map(
+          (v) => SearchablePickerOption<Vehicle>(
+            value: v,
+            label: v.no,
+            subtitle: [
+              if (v.name != null && v.name!.isNotEmpty) v.name!,
+              if (v.drivers.isNotEmpty) v.drivers.first.name,
+            ].join(' • '),
+            badge: v.no,
+            badgeColor: ErpTheme.purchasesOrange,
+          ),
+        )
+        .toList();
+
+    return RefreshIndicator(
+      onRefresh: vm.loadAll,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        children: [
+          ErpSectionHeaderBar(
+            title: 'Inward Trip & Landed Freight',
+            subtitle:
+                'Log vehicle rent & unloading once per trip; pro-rates into Stock Ledger while keeping bill rates pure.',
+            accentColor: ErpTheme.purchasesOrange,
+            actions: [
+              IconButton(
+                tooltip: 'Refresh',
+                onPressed: vm.isLoading ? null : vm.loadAll,
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (vm.errorMessage != null) ...[
+            ErpErrorBanner(
+              message: vm.errorMessage!,
+              onDismiss: vm.clearMessages,
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (vm.statusMessage != null) ...[
+            ErpSuccessBanner(
+              message: vm.statusMessage!,
+              onDismiss: vm.clearMessages,
+            ),
+            const SizedBox(height: 10),
+          ],
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: ErpResponsiveFormGrid(
+                minItemWidth: 220,
+                children: [
+                  InkWell(
+                    onTap: _pickTripDate,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Trip Date',
+                        prefixIcon: Icon(
+                          Icons.calendar_today_outlined,
+                          size: 18,
+                        ),
+                      ),
+                      child: Text(
+                        DateFormat('dd MMM yyyy').format(vm.tripDate),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: ErpTheme.slate900,
+                        ),
+                      ),
+                    ),
+                  ),
+                  SearchablePickerField<Vehicle>(
+                    label: 'Vehicle / Auto',
+                    displayText: vm.customVehicleLabel,
+                    value: vm.selectedTripVehicle,
+                    hintText: 'Select vehicle or type custom',
+                    prefixIcon: Icons.local_shipping_outlined,
+                    options: vehicleOptions,
+                    customActionLabel: 'Use custom vehicle',
+                    onCustomAction: (custom) => Vehicle(
+                      id: -1,
+                      no: custom,
+                    ),
+                    onSelected: (veh) {
+                      if (veh.id == -1) {
+                        vm.setCustomVehicleLabel(veh.no);
+                      } else {
+                        vm.selectTripVehicle(veh);
+                      }
+                    },
+                    onClear: () {
+                      vm.selectTripVehicle(null);
+                      vm.setCustomVehicleLabel('');
+                    },
+                  ),
+                  TextField(
+                    controller: _driverNameCtrl,
+                    onChanged: vm.setTripDriverName,
+                    decoration: const InputDecoration(
+                      labelText: 'Driver / Paid To',
+                      hintText: 'Optional',
+                      prefixIcon: Icon(Icons.person_outline, size: 18),
+                    ),
+                  ),
+                  TextField(
+                    controller: _vehicleRentCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (val) =>
+                        vm.setVehicleRent(double.tryParse(val.trim()) ?? 0),
+                    decoration: const InputDecoration(
+                      labelText: 'Vehicle Rent (₹)',
+                      prefixText: '₹',
+                    ),
+                  ),
+                  TextField(
+                    controller: _unloadingCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (val) => vm.setUnloadingCharge(
+                      double.tryParse(val.trim()) ?? 0,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Unloading / Hamali (₹)',
+                      prefixText: '₹',
+                    ),
+                  ),
+                  TextField(
+                    controller: _tripRemarksCtrl,
+                    onChanged: vm.setTripRemarks,
+                    decoration: const InputDecoration(
+                      labelText: 'Remarks',
+                      hintText: 'e.g. Sivakasi pickup',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Link Purchase Bills Collected on This Trip',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: ErpTheme.slate900,
+                          ),
+                        ),
+                      ),
+                      ErpBadge(
+                        label: 'Trip Total: ${formatInr(totalTrip)}',
+                        backgroundColor: ErpTheme.purchasesOrangeSoft,
+                        foregroundColor: ErpTheme.purchasesOrangeDark,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (unlinked.isEmpty)
+                    const ErpEmptyState(
+                      icon: Icons.receipt_long_outlined,
+                      title: 'No Unlinked Purchases',
+                      subtitle:
+                          'Save a Purchase Bill first, or save a 0-bill general transport expense.',
+                    )
+                  else
+                    ...unlinked.map((p) {
+                      final checked = vm.selectedTripPurchaseIds.contains(p.id);
+                      final billNet = p.subtotal - p.discount;
+                      final share =
+                          (checked && totalNetSelected > 0 && totalTrip > 0)
+                          ? (totalTrip * billNet / totalNetSelected)
+                          : 0.0;
+                      return CheckboxListTile(
+                        value: checked,
+                        onChanged: (_) => vm.toggleTripPurchase(p.id),
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          '${p.number} • ${p.supplier}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                          ),
+                        ),
+                        subtitle: Text(
+                          [
+                            DateFormat('dd MMM yyyy').format(p.date),
+                            if (p.billNo.isNotEmpty) 'Bill: ${p.billNo}',
+                            'Net: ${formatInr(billNet)}',
+                            if (checked && share > 0)
+                              '+${formatInr(share)} share',
+                          ].join(' • '),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: checked && share > 0
+                                ? ErpTheme.ordersEmerald
+                                : ErpTheme.slate500,
+                            fontWeight: checked && share > 0
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      );
+                    }),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: vm.isSavingTrip
+                        ? null
+                        : () async {
+                            final ok = await vm.saveInwardTrip();
+                            if (ok && mounted && vm.statusMessage != null) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(vm.statusMessage!),
+                                  backgroundColor: ErpTheme.ordersEmerald,
+                                ),
+                              );
+                            }
+                          },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ErpTheme.purchasesOrange,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    icon: vm.isSavingTrip
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.save_rounded),
+                    label: const Text(
+                      'SAVE TRIP & UPDATE LANDED COST',
+                      style: TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Recent Inward Trips (${vm.inwardTrips.length})',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: ErpTheme.slate900,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (vm.inwardTrips.isEmpty)
+                    const ErpEmptyState(
+                      icon: Icons.local_shipping_outlined,
+                      title: 'No Inward Trips Yet',
+                      subtitle: 'Saved vehicle rent & unloading trips appear here.',
+                    )
+                  else
+                    ...vm.inwardTrips.map((trip) {
+                      final busy = vm.reversingTripId == trip.id;
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: ErpTheme.slate50,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: ErpTheme.slate200),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                ErpBadge(
+                                  label: trip.number,
+                                  backgroundColor: ErpTheme.godownTealSoft,
+                                  foregroundColor: ErpTheme.godownTealDark,
+                                ),
+                                Text(
+                                  trip.vehicleLabel ?? 'Vehicle',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                Text(
+                                  formatInr(trip.totalCharge),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15,
+                                    color: ErpTheme.purchasesOrangeDark,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              [
+                                DateFormat('dd MMM yyyy').format(trip.date),
+                                'Rent: ${formatInr(trip.vehicleRent)}',
+                                'Unloading: ${formatInr(trip.unloadingCharge)}',
+                                if (trip.driverName != null) trip.driverName!,
+                              ].join(' • '),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: ErpTheme.slate500,
+                              ),
+                            ),
+                            if (trip.purchases.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: trip.purchases
+                                    .map(
+                                      (p) => ErpBadge(
+                                        label: '${p.number} (${p.supplier})',
+                                        backgroundColor: ErpTheme.slate100,
+                                        foregroundColor: ErpTheme.slate800,
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                            ],
+                            const SizedBox(height: 8),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: OutlinedButton.icon(
+                                onPressed: busy
+                                    ? null
+                                    : () async {
+                                        final ok = await showErpConfirmDialog(
+                                          context: context,
+                                          title: 'Reverse Inward Trip?',
+                                          message:
+                                              'Reverse ${trip.number} (${formatInr(trip.totalCharge)}) and remove its landed freight from Stock Ledger?',
+                                          confirmLabel: 'Reverse Trip',
+                                          destructive: true,
+                                        );
+                                        if (ok && mounted) {
+                                          await vm.reverseInwardTrip(trip);
+                                        }
+                                      },
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: ErpTheme.dangerRose,
+                                ),
+                                icon: busy
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.undo_rounded, size: 16),
+                                label: const Text('Reverse Trip'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _PurchaseLineCard extends StatefulWidget {
@@ -727,6 +1340,7 @@ class _PurchaseLineCard extends StatefulWidget {
     required this.row,
     required this.rawMaterials,
     required this.godowns,
+    this.lastRateLookup,
     required this.onSelectProduct,
     required this.onSelectGodown,
     required this.onUpdateNumbers,
@@ -739,6 +1353,7 @@ class _PurchaseLineCard extends StatefulWidget {
   final PurchaseLineDraft row;
   final List<Product> rawMaterials;
   final List<Godown> godowns;
+  final LastPurchaseRateHint? Function(Product product)? lastRateLookup;
   final ValueChanged<Product> onSelectProduct;
   final ValueChanged<Godown> onSelectGodown;
   final void Function({
@@ -844,18 +1459,26 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
   Widget build(BuildContext context) {
     final row = widget.row;
 
-    final materialOptions = widget.rawMaterials
-        .map(
-          (p) => SearchablePickerOption<Product>(
-            value: p,
-            label: p.name,
-            subtitle:
-                '${p.code} • ${p.unitQty} ${p.unit}/${p.packUnit ?? 'Pack'} • Tax ${p.tax.toStringAsFixed(0)}%',
-            badge: formatInr(p.rate),
-            badgeColor: ErpTheme.purchasesOrange,
-          ),
-        )
-        .toList();
+    final materialOptions = widget.rawMaterials.map((p) {
+      final lastHint = widget.lastRateLookup?.call(p);
+      final lastText = lastHint != null
+          ? 'Last: ${formatInr(lastHint.rate)} (${DateFormat('dd MMM').format(lastHint.date)}${lastHint.sameSupplier ? '' : ' • ${lastHint.supplier}'})'
+          : null;
+      return SearchablePickerOption<Product>(
+        value: p,
+        label: p.name,
+        subtitle: [
+          '${p.code} • ${p.unitQty} ${p.unit}/${p.packUnit ?? 'Pack'} • Tax ${p.tax.toStringAsFixed(0)}%',
+          ?lastText,
+        ].join(' • '),
+        badge: lastHint != null
+            ? 'Last ${formatInr(lastHint.rate)}'
+            : formatInr(p.rate),
+        badgeColor: lastHint != null
+            ? ErpTheme.godownTeal
+            : ErpTheme.purchasesOrange,
+      );
+    }).toList();
 
     final godownOptions = widget.godowns
         .map(

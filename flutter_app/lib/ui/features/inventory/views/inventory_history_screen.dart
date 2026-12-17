@@ -75,6 +75,14 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
                   ErpErrorBanner(
                     message: vm.errorMessage!,
                     onRetry: vm.loadAll,
+                    onDismiss: vm.clearMessages,
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (vm.statusMessage != null) ...[
+                  ErpSuccessBanner(
+                    message: vm.statusMessage!,
+                    onDismiss: vm.clearMessages,
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -293,13 +301,17 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
                 ),
             ],
           ),
-          subtitle: Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              '${DateFormat('dd MMM yyyy').format(t.date)} • ${t.items.length} item(s)',
-              style: const TextStyle(fontSize: 12, color: ErpTheme.slate500),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                [
+                  DateFormat('dd MMM yyyy').format(t.date),
+                  '${t.items.length} item(s)',
+                  if (t.totalFreight > 0) '+Freight: ${formatInr(t.totalFreight)}',
+                ].join(' • '),
+                style: const TextStyle(fontSize: 12, color: ErpTheme.slate500),
+              ),
             ),
-          ),
           trailing: ErpBadge(
             label: '${formatIndianCount(t.qty)} Qty',
             backgroundColor: ErpTheme.purchasesOrangeSoft,
@@ -346,6 +358,40 @@ class _InventoryHistoryScreenState extends State<InventoryHistoryScreen> {
                 ),
               ),
             ),
+            if (t.number.toUpperCase().startsWith('TRF-')) ...[
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  onPressed: vm.reversingTransferId == t.id
+                      ? null
+                      : () async {
+                          final ok = await showErpConfirmDialog(
+                            context: context,
+                            title: 'Reverse Transfer?',
+                            message:
+                                'Reverse ${t.number} (${formatIndianCount(t.qty)} qty) and restore stock back to source godown?',
+                            confirmLabel: 'Reverse Transfer',
+                            destructive: true,
+                          );
+                          if (ok && mounted) {
+                            await vm.reverseTransfer(t);
+                          }
+                        },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: ErpTheme.dangerRose,
+                  ),
+                  icon: vm.reversingTransferId == t.id
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.undo_rounded, size: 16),
+                  label: const Text('Reverse Transfer'),
+                ),
+              ),
+            ],
           ],
         ),
       );
