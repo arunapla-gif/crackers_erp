@@ -80,6 +80,8 @@ abstract class ApiClient {
   Future<Map<String, dynamic>> getSalesOrderFactoryView(int id);
   Future<Map<String, dynamic>> createSalesOrder(Map<String, dynamic> payload);
   Future<Map<String, dynamic>> confirmSalesOrder(int id);
+  Future<Map<String, dynamic>> getSalesOrderFulfillment(int id);
+  Future<Map<String, dynamic>> sendSalesOrderToFactory(int id);
   Future<Map<String, dynamic>> approveSalesOrderCustomer(int id);
   Future<Map<String, dynamic>> linkCustomerToOrder(int orderId, int customerId);
   Future<Map<String, dynamic>> updateSalesOrderStatus(int id, String status);
@@ -706,6 +708,24 @@ class HttpApiClient implements ApiClient {
     final res = await _send(
       method: 'POST',
       path: '/sales-orders/$id/confirm',
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> getSalesOrderFulfillment(int id) async {
+    final res = await _send(
+      method: 'GET',
+      path: '/sales-orders/$id/fulfillment',
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> sendSalesOrderToFactory(int id) async {
+    final res = await _send(
+      method: 'POST',
+      path: '/sales-orders/$id/send-to-factory',
     );
     return _asMap(res);
   }

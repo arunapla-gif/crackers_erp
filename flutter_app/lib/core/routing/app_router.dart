@@ -223,6 +223,7 @@ class AppRouter {
                 builder: (context, state) => FactoryDispatchScreen(
                   viewModel: factoryDispatchViewModel!,
                   authViewModel: authViewModel,
+                  billingViewModel: billingViewModel,
                 ),
               ),
 

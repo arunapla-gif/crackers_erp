@@ -9,6 +9,7 @@ import 'package:crackers_erp/domain/models/billing.dart';
 import 'package:crackers_erp/domain/models/company_profile.dart';
 import 'package:crackers_erp/domain/models/customer.dart';
 import 'package:crackers_erp/domain/models/json_helpers.dart';
+import 'package:crackers_erp/domain/models/packing_dispatch.dart';
 import 'package:crackers_erp/domain/models/product.dart';
 import 'package:crackers_erp/domain/models/sales_order.dart';
 import 'package:crackers_erp/domain/models/transporter.dart';
@@ -818,6 +819,61 @@ class BillingViewModel extends ChangeNotifier {
         _header = _header.copyWith(
           series: proSeries.first.prefix,
           number: proSeries.first.formattedNextNumber,
+        );
+      }
+    }
+
+    _recalculate();
+    _persistDraft();
+    notifyListeners();
+  }
+
+  void loadFactoryDispatch(FactoryDispatchRecord dispatch) {
+    _docType = 'INV';
+    final loadedRows = dispatch.items.asMap().entries.map((entry) {
+      final item = entry.value;
+      return BillingRow(
+        id: _nextLocalId() + entry.key,
+        productId: item.productId,
+        product: item.productName,
+        qty: item.cartons,
+        rate: item.rate,
+        tax: 18,
+        amount: item.amount,
+      );
+    }).toList();
+    _rows = loadedRows.isNotEmpty
+        ? loadedRows
+        : [BillingRow(id: _nextLocalId(), product: '')];
+
+    final custName = (dispatch.customerName ?? '').trim();
+    String custAddress = '';
+    String? custState;
+    for (final c in _customers) {
+      if ((dispatch.customerId != null && c.id == dispatch.customerId) ||
+          c.name.toLowerCase() == custName.toLowerCase()) {
+        custAddress = c.primaryAddressText;
+        custState = c.state;
+        break;
+      }
+    }
+
+    if (custState != null && custState.trim().isNotEmpty) {
+      _billState = custState.trim();
+    }
+    _header = _header.copyWith(
+      customer: custName,
+      customerAddress: custAddress,
+      vehicleNo: dispatch.vehicleNo ?? _header.vehicleNo,
+      transporterId: dispatch.transporterId?.toString() ?? _header.transporterId,
+    );
+
+    if (selectedProfile != null) {
+      final invSeries = selectedProfile!.seriesForDocType('INV');
+      if (invSeries.isNotEmpty) {
+        _header = _header.copyWith(
+          series: invSeries.first.prefix,
+          number: invSeries.first.formattedNextNumber,
         );
       }
     }

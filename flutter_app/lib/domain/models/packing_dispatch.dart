@@ -424,6 +424,8 @@ class FactoryDispatchLineItem {
     required this.boxesPerCase,
     required this.totalBoxes,
     this.subCategory,
+    this.rate = 0,
+    this.amount = 0,
   });
 
   final int id;
@@ -433,6 +435,8 @@ class FactoryDispatchLineItem {
   final int cartons;
   final int boxesPerCase;
   final int totalBoxes;
+  final double rate;
+  final double amount;
 
   factory FactoryDispatchLineItem.fromJson(Map<String, dynamic> json) {
     return FactoryDispatchLineItem(
@@ -443,6 +447,8 @@ class FactoryDispatchLineItem {
       cartons: parseInt(json['cartons']),
       boxesPerCase: parseInt(json['boxesPerCase'], fallback: 1),
       totalBoxes: parseInt(json['totalBoxes']),
+      rate: parseDouble(json['rate']),
+      amount: parseDouble(json['amount']),
     );
   }
 }
@@ -451,8 +457,11 @@ class FactoryDispatchRecord {
   const FactoryDispatchRecord({
     required this.id,
     required this.challanNo,
+    this.estimateNo,
     required this.date,
     required this.destinationType,
+    this.salesOrderId,
+    this.customerId,
     required this.fromGodownId,
     required this.fromGodownName,
     required this.totalCartons,
@@ -469,12 +478,21 @@ class FactoryDispatchRecord {
     this.vehicleNo,
     this.driverName,
     this.remarks,
+    this.discountPct = 0,
+    this.discountAmt = 0,
+    this.packingCharge = 0,
+    this.lorryCharge = 0,
+    this.estimateSubtotal = 0,
+    this.estimateTotal = 0,
   });
 
   final int id;
   final String challanNo;
+  final String? estimateNo;
   final DateTime date;
   final String destinationType; // GODOWN | TRANSPORTER
+  final int? salesOrderId;
+  final int? customerId;
   final int fromGodownId;
   final String fromGodownName;
   final int? toGodownId;
@@ -488,11 +506,21 @@ class FactoryDispatchRecord {
   final String? remarks;
   final int totalCartons;
   final int totalBoxes;
+  final double discountPct;
+  final double discountAmt;
+  final double packingCharge;
+  final double lorryCharge;
+  final double estimateSubtotal;
+  final double estimateTotal;
   final String createdBy;
   final DateTime createdAt;
   final List<FactoryDispatchLineItem> items;
 
   bool get isOwnGodown => destinationType.toUpperCase() == 'GODOWN';
+  String get displayEstimateNo =>
+      (estimateNo != null && estimateNo!.trim().isNotEmpty)
+          ? estimateNo!.trim()
+          : 'EST-${id.toString().padLeft(4, '0')}';
 
   String get destinationDisplay {
     if (isOwnGodown) return toGodownName ?? 'Own Godown';
@@ -508,8 +536,11 @@ class FactoryDispatchRecord {
     return FactoryDispatchRecord(
       id: parseInt(json['id']),
       challanNo: (json['challanNo'] ?? '').toString(),
+      estimateNo: parseOptionalString(json['estimateNo']),
       date: parseDateTime(json['date']),
       destinationType: (json['destinationType'] ?? 'GODOWN').toString(),
+      salesOrderId: json['salesOrderId'] != null ? parseInt(json['salesOrderId']) : null,
+      customerId: json['customerId'] != null ? parseInt(json['customerId']) : null,
       fromGodownId: parseInt(json['fromGodownId']),
       fromGodownName: (json['fromGodownName'] ?? '').toString(),
       toGodownId: json['toGodownId'] != null ? parseInt(json['toGodownId']) : null,
@@ -524,6 +555,12 @@ class FactoryDispatchRecord {
       remarks: parseOptionalString(json['remarks']),
       totalCartons: parseInt(json['totalCartons']),
       totalBoxes: parseInt(json['totalBoxes']),
+      discountPct: parseDouble(json['discountPct']),
+      discountAmt: parseDouble(json['discountAmt']),
+      packingCharge: parseDouble(json['packingCharge']),
+      lorryCharge: parseDouble(json['lorryCharge']),
+      estimateSubtotal: parseDouble(json['estimateSubtotal']),
+      estimateTotal: parseDouble(json['estimateTotal']),
       createdBy: (json['createdBy'] ?? '').toString(),
       createdAt: parseDateTime(json['createdAt']),
       items: rawItems

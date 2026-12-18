@@ -404,7 +404,9 @@ model SalesOrder {
   packingCharge   Decimal          @default(0.00) @db.Decimal(12, 2)
   netTotal        Decimal          @default(0.00) @db.Decimal(12, 2)
   notes           String?
+  sentToFactory   Boolean          @default(false)
   items           SalesOrderItem[]
+  dispatches      FactoryDispatch[]
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
@@ -418,6 +420,7 @@ model SalesOrderItem {
   productId    Int?
   product      String
   qty          Int        @default(1)
+  dispatchedQty Int       @default(0)
   rate         Decimal    @default(0.00) @db.Decimal(10, 2)
   total        Decimal    @default(0.00) @db.Decimal(12, 2)
   createdAt    DateTime   @default(now())
@@ -873,8 +876,12 @@ model PackingEntry {
 model FactoryDispatch {
   id                Int                   @id @default(autoincrement())
   challanNo         String                @unique
+  estimateNo        String?
   date              DateTime
   destinationType   String                // "GODOWN" or "TRANSPORTER"
+  salesOrderId      Int?
+  salesOrder        SalesOrder?           @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
+  customerId        Int?
   fromGodownId      Int
   fromGodownName    String
   toGodownId        Int?
@@ -888,6 +895,12 @@ model FactoryDispatch {
   remarks           String?
   totalCartons      Int                   @default(0)
   totalBoxes        Int                   @default(0)
+  discountPct       Decimal               @default(0.00) @db.Decimal(5, 2)
+  discountAmt       Decimal               @default(0.00) @db.Decimal(12, 2)
+  packingCharge     Decimal               @default(0.00) @db.Decimal(12, 2)
+  lorryCharge       Decimal               @default(0.00) @db.Decimal(12, 2)
+  estimateSubtotal  Decimal               @default(0.00) @db.Decimal(12, 2)
+  estimateTotal     Decimal               @default(0.00) @db.Decimal(12, 2)
   createdBy         String?
   items             FactoryDispatchItem[]
   createdAt         DateTime              @default(now())
@@ -908,6 +921,8 @@ model FactoryDispatchItem {
   cartons      Int
   boxesPerCase Int             @default(1)
   totalBoxes   Int             @default(0)
+  rate         Decimal         @default(0.00) @db.Decimal(10, 2)
+  amount       Decimal         @default(0.00) @db.Decimal(12, 2)
 
   @@index([dispatchId])
   @@schema("crackers")

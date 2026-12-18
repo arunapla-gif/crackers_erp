@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:crackers_erp/data/repositories/sales_order_repository.dart';
 import 'package:crackers_erp/domain/models/factory_order.dart';
+import 'package:crackers_erp/domain/models/packing_dispatch.dart';
 import 'package:crackers_erp/domain/models/sales_order.dart';
 
 class PendingOrdersViewModel extends ChangeNotifier {
@@ -131,6 +132,82 @@ class PendingOrdersViewModel extends ChangeNotifier {
       _errorMessage = 'Error loading factory slip: $e';
       notifyListeners();
       return null;
+    }
+  }
+
+  Future<OrderFulfillmentOverview?> fetchFulfillment(int orderId) async {
+    try {
+      return await _orderRepo.fetchOrderFulfillment(orderId);
+    } catch (e) {
+      _errorMessage = 'Error loading stock availability: $e';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<bool> sendOrderToFactory(int orderId) async {
+    _isBusyAction = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final updated = await _orderRepo.sendOrderToFactory(orderId);
+      _successMessage =
+          '${updated.displayOrderNo} sent to Factory Orders for production & packing.';
+      await fetchOrders();
+      return true;
+    } catch (e) {
+      _errorMessage = 'Error sending to factory: $e';
+      return false;
+    } finally {
+      _isBusyAction = false;
+      notifyListeners();
+    }
+  }
+
+  Future<FactoryDispatchRecord?> dispatchOrderFromGodown({
+    required int salesOrderId,
+    required int fromGodownId,
+    int? customerId,
+    String? customerName,
+    int? transporterId,
+    String? transporterName,
+    String? lrNumber,
+    String? vehicleNo,
+    double discountPct = 0,
+    double packingCharge = 0,
+    double lorryCharge = 0,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    _isBusyAction = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final raw = await _orderRepo.createOrderDispatch({
+        'destinationType': 'TRANSPORTER',
+        'salesOrderId': salesOrderId,
+        'fromGodownId': fromGodownId,
+        'customerId': ?customerId,
+        'customerName': ?customerName,
+        'transporterId': ?transporterId,
+        'transporterName': ?transporterName,
+        if (lrNumber != null && lrNumber.trim().isNotEmpty) 'lrNumber': lrNumber.trim(),
+        if (vehicleNo != null && vehicleNo.trim().isNotEmpty) 'vehicleNo': vehicleNo.trim(),
+        'discountPct': discountPct,
+        'packingCharge': packingCharge,
+        'lorryCharge': lorryCharge,
+        'items': items,
+      });
+      final record = FactoryDispatchRecord.fromJson(raw);
+      _successMessage =
+          'Dispatched ${record.totalCartons} cases (${record.displayEstimateNo} / ${record.challanNo}).';
+      await fetchOrders();
+      return record;
+    } catch (e) {
+      _errorMessage = 'Error dispatching from godown: $e';
+      return null;
+    } finally {
+      _isBusyAction = false;
+      notifyListeners();
     }
   }
 

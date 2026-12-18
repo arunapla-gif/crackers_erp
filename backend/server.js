@@ -4314,7 +4314,10 @@ app.get('/api/sales-orders/pending', async (req, res) => {
 
 app.get('/api/sales-orders/approved', async (req, res) => {
   try {
-    const where = { status: 'APPROVED' };
+    const isFactoryView = isSupervisorUser(req) || req.query.factoryView === '1';
+    const where = isFactoryView
+      ? { status: 'APPROVED', sentToFactory: true }
+      : { status: { in: ['APPROVED', 'DISPATCHED'] } };
     if (req.user && req.user.role === 'REP') {
       where.repId = req.user.id;
     }
@@ -4325,7 +4328,7 @@ app.get('/api/sales-orders/approved', async (req, res) => {
       take: 50 // Limit to recent approved
     });
 
-    if (isSupervisorUser(req) || req.query.factoryView === '1') {
+    if (isFactoryView) {
       const productIds = [
         ...new Set(orders.flatMap((o) => o.items.map((i) => i.productId).filter(Boolean)))
       ];
@@ -4604,6 +4607,95 @@ app.post('/api/sales-orders/:id/link-customer', requireAdmin, async (req, res) =
     res.json(updatedOrder);
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/sales-orders/:id/fulfillment', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const orderId = parseInt(req.params.id, 10);
+    const order = await prisma.salesOrder.findUnique({
+      where: { id: orderId },
+      include: { rep: { select: { username: true } }, customer: true, items: true }
+    });
+    if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+    const [godowns, transporters, ledger, products] = await Promise.all([
+      prisma.godown.findMany({ where: { status: 'Active' }, orderBy: { id: 'asc' } }),
+      prisma.transporter.findMany({ where: { status: 'Active' }, orderBy: { name: 'asc' } }),
+      prisma.stockLedger.findMany({ where: { qty: { gt: 0 } } }),
+      prisma.product.findMany({
+        where: { status: 'Active' },
+        select: { id: true, name: true, boxesPerCase: true, rate: true }
+      })
+    ]);
+
+    const prodById = new Map(products.map((p) => [p.id, p]));
+    const prodByName = new Map(products.map((p) => [String(p.name).trim().toLowerCase(), p]));
+    const stockMap = new Map();
+    for (const row of ledger) {
+      const key = `${row.godownId}::${String(row.product).trim().toLowerCase()}`;
+      stockMap.set(key, (stockMap.get(key) || 0) + Number(row.qty || 0));
+    }
+
+    const itemsWithStock = order.items.map((item) => {
+      const prod = (item.productId && prodById.get(item.productId)) ||
+        prodByName.get(String(item.product || '').trim().toLowerCase()) ||
+        null;
+      const lookupName = String(prod ? prod.name : item.product).trim().toLowerCase();
+      const godownStock = {};
+      for (const g of godowns) {
+        godownStock[String(g.id)] = stockMap.get(`${g.id}::${lookupName}`) || 0;
+      }
+      const orderedQty = Number(item.qty || 0);
+      const dispatchedQty = Number(item.dispatchedQty || 0);
+      return {
+        ...item,
+        productId: prod ? prod.id : item.productId,
+        boxesPerCase: Math.max(1, parseInt(prod?.boxesPerCase || 1, 10)),
+        orderedQty,
+        dispatchedQty,
+        pendingQty: Math.max(0, orderedQty - dispatchedQty),
+        godownStock
+      };
+    });
+
+    res.json({
+      order: { ...order, items: itemsWithStock },
+      godowns: godowns.map((g) => ({ id: g.id, name: g.name })),
+      transporters: transporters.map((t) => ({ id: t.id, name: t.name, city: t.city }))
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/sales-orders/:id/send-to-factory', requireAdmin, async (req, res) => {
+  try {
+    const orderId = parseInt(req.params.id, 10);
+    const updated = await prisma.$transaction(async (tx) => {
+      const existing = await tx.salesOrder.findUnique({ where: { id: orderId } });
+      if (!existing) throw new Error('Order not found.');
+      const next = await tx.salesOrder.update({
+        where: { id: orderId },
+        data: { status: 'APPROVED', sentToFactory: true },
+        include: { rep: { select: { username: true } }, customer: true, items: true }
+      });
+      await writeAuditLog(tx, req, {
+        module: 'SalesOrder',
+        action: 'SEND_TO_FACTORY',
+        recordId: next.id,
+        summary: `Sent ${next.orderNo || `SO-${next.id}`} to Factory Orders for production/packing`,
+        beforeData: { status: existing.status, sentToFactory: existing.sentToFactory },
+        afterData: { status: 'APPROVED', sentToFactory: true }
+      });
+      return next;
+    });
+    res.json(updated);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
   }
 });
 
@@ -5382,8 +5474,22 @@ app.get('/api/factory-dispatches', async (req, res) => {
       });
     }
 
+    const sanitizedDispatches = isSupervisorUser(req)
+      ? dispatches.map((d) => ({
+          ...d,
+          estimateNo: null,
+          discountPct: null,
+          discountAmt: null,
+          packingCharge: null,
+          lorryCharge: null,
+          estimateSubtotal: null,
+          estimateTotal: null,
+          items: (d.items || []).map((it) => ({ ...it, rate: null, amount: null }))
+        }))
+      : dispatches;
+
     res.json({
-      dispatches,
+      dispatches: sanitizedDispatches,
       godowns: godowns.map((g) => ({ id: g.id, name: g.name })),
       transporters: transporters.map((t) => ({ id: t.id, name: t.name, city: t.city })),
       customers: customers.map((c) => ({ id: c.id, name: c.name, city: c.city, state: c.state })),
@@ -5403,6 +5509,7 @@ app.post('/api/factory-dispatches', async (req, res) => {
     const {
       date,
       destinationType,
+      salesOrderId,
       fromGodownId,
       toGodownId,
       transporterId,
@@ -5413,6 +5520,9 @@ app.post('/api/factory-dispatches', async (req, res) => {
       vehicleNo,
       driverName,
       remarks,
+      discountPct,
+      packingCharge,
+      lorryCharge,
       items
     } = req.body || {};
 
@@ -5439,7 +5549,21 @@ app.post('/api/factory-dispatches', async (req, res) => {
       let destGodown = null;
       let resolvedTransporterId = null;
       let resolvedTransporterName = null;
+      let resolvedCustomerId = customerId ? parseInt(customerId, 10) : null;
       let resolvedCustomerName = null;
+
+      const parsedOrderId = salesOrderId ? parseInt(salesOrderId, 10) : null;
+      let linkedOrder = null;
+      if (parsedOrderId && Number.isFinite(parsedOrderId)) {
+        linkedOrder = await tx.salesOrder.findUnique({
+          where: { id: parsedOrderId },
+          include: { customer: true, items: true }
+        });
+        if (!linkedOrder) throw new Error('Linked sales order not found.');
+        if (!resolvedCustomerId && linkedOrder.customerId) {
+          resolvedCustomerId = linkedOrder.customerId;
+        }
+      }
 
       if (cleanDestType === 'GODOWN') {
         const destId = parseInt(toGodownId, 10);
@@ -5449,9 +5573,9 @@ app.post('/api/factory-dispatches', async (req, res) => {
         destGodown = await tx.godown.findUnique({ where: { id: destId } });
         if (!destGodown) throw new Error('Destination godown not found.');
       } else {
-        if (customerId) {
+        if (resolvedCustomerId) {
           const cust = await tx.customer.findUnique({
-            where: { id: parseInt(customerId, 10) },
+            where: { id: resolvedCustomerId },
             select: { name: true, city: true }
           });
           if (cust) {
@@ -5480,10 +5604,24 @@ app.post('/api/factory-dispatches', async (req, res) => {
         }
       }
 
+      const orderRateByProdId = new Map();
+      if (linkedOrder) {
+        for (const oi of linkedOrder.items) {
+          if (oi.productId) {
+            orderRateByProdId.set(oi.productId, Number(oi.rate || 0));
+          }
+        }
+      }
+      const customerPrices = resolvedCustomerId
+        ? await tx.customerPrice.findMany({ where: { customerId: resolvedCustomerId } })
+        : [];
+      const custRateByProdId = new Map(customerPrices.map((cp) => [cp.productId, Number(cp.rate || 0)]));
+
       // Resolve and validate every item against StockLedger
       const resolvedItems = [];
       let totalCartons = 0;
       let totalBoxes = 0;
+      let estimateSubtotal = 0;
 
       for (const raw of items) {
         const pId = parseInt(raw.productId, 10);
@@ -5497,6 +5635,15 @@ app.post('/api/factory-dispatches', async (req, res) => {
         const boxesPerCase = Math.max(1, parseInt(prod.boxesPerCase || 1, 10));
         const rowBoxes = cartons * boxesPerCase;
         const prodRate = parseFloat(prod.rate || 0);
+        const rawRate = raw.rate != null ? parseFloat(raw.rate) : null;
+        const effectiveRate = cleanDestType === 'TRANSPORTER'
+          ? (Number.isFinite(rawRate) && rawRate > 0
+              ? rawRate
+              : (orderRateByProdId.get(prod.id) || custRateByProdId.get(prod.id) || prodRate))
+          : 0;
+        const rowAmount = cleanDestType === 'TRANSPORTER'
+          ? Number((rowBoxes * effectiveRate).toFixed(2))
+          : 0;
 
         await adjustStockLedgerCartons(tx, {
           godownId: fromGodown.id,
@@ -5518,15 +5665,33 @@ app.post('/api/factory-dispatches', async (req, res) => {
 
         totalCartons += cartons;
         totalBoxes += rowBoxes;
+        estimateSubtotal += rowAmount;
         resolvedItems.push({
           productId: prod.id,
           productName: prod.name,
           subCategory: prod.subCategory || null,
           cartons,
           boxesPerCase,
-          totalBoxes: rowBoxes
+          totalBoxes: rowBoxes,
+          rate: Number(effectiveRate.toFixed(2)),
+          amount: rowAmount
         });
       }
+
+      const cleanDiscPct = cleanDestType === 'TRANSPORTER'
+        ? Number(parseFloat(discountPct != null ? discountPct : (linkedOrder?.discountPct || 0)).toFixed(2)) || 0
+        : 0;
+      const cleanDiscAmt = Number((estimateSubtotal * (cleanDiscPct / 100)).toFixed(2));
+      const cleanPacking = cleanDestType === 'TRANSPORTER'
+        ? Number(parseFloat(packingCharge || 0).toFixed(2)) || 0
+        : 0;
+      const cleanLorry = cleanDestType === 'TRANSPORTER'
+        ? Number(parseFloat(lorryCharge || 0).toFixed(2)) || 0
+        : 0;
+      const cleanEstSubtotal = Number(estimateSubtotal.toFixed(2));
+      const cleanEstTotal = cleanDestType === 'TRANSPORTER'
+        ? Number(Math.max(0, cleanEstSubtotal - cleanDiscAmt + cleanPacking + cleanLorry).toFixed(2))
+        : 0;
 
       // Collision-proof Challan No generated directly from auto-increment ID
       const tempNo = `DC-TMP-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
@@ -5535,6 +5700,8 @@ app.post('/api/factory-dispatches', async (req, res) => {
           challanNo: tempNo,
           date: entryDate,
           destinationType: cleanDestType,
+          salesOrderId: linkedOrder ? linkedOrder.id : null,
+          customerId: resolvedCustomerId,
           fromGodownId: fromGodown.id,
           fromGodownName: fromGodown.name,
           toGodownId: destGodown?.id || null,
@@ -5548,17 +5715,51 @@ app.post('/api/factory-dispatches', async (req, res) => {
           remarks: remarks ? String(remarks).trim() : null,
           totalCartons,
           totalBoxes,
+          discountPct: cleanDiscPct,
+          discountAmt: cleanDiscAmt,
+          packingCharge: cleanPacking,
+          lorryCharge: cleanLorry,
+          estimateSubtotal: cleanEstSubtotal,
+          estimateTotal: cleanEstTotal,
           createdBy: req.user?.username || 'unknown',
           items: { create: resolvedItems }
         }
       });
 
       const challanNo = `DC-${String(inserted.id).padStart(4, '0')}`;
+      const estimateNo = cleanDestType === 'TRANSPORTER'
+        ? `EST-${String(inserted.id).padStart(4, '0')}`
+        : null;
       const dispatch = await tx.factoryDispatch.update({
         where: { id: inserted.id },
-        data: { challanNo },
+        data: { challanNo, estimateNo },
         include: { items: true }
       });
+
+      if (linkedOrder && cleanDestType === 'TRANSPORTER') {
+        const dispatchByProdId = new Map();
+        for (const ri of resolvedItems) {
+          dispatchByProdId.set(ri.productId, (dispatchByProdId.get(ri.productId) || 0) + ri.cartons);
+        }
+        let allFulfilled = true;
+        for (const oi of linkedOrder.items) {
+          const addQty = oi.productId ? (dispatchByProdId.get(oi.productId) || 0) : 0;
+          const nextDispatched = Number(oi.dispatchedQty || 0) + addQty;
+          if (addQty > 0) {
+            await tx.salesOrderItem.update({
+              where: { id: oi.id },
+              data: { dispatchedQty: nextDispatched }
+            });
+          }
+          if (nextDispatched < Number(oi.qty || 0)) {
+            allFulfilled = false;
+          }
+        }
+        await tx.salesOrder.update({
+          where: { id: linkedOrder.id },
+          data: { status: allFulfilled ? 'DISPATCHED' : 'APPROVED' }
+        });
+      }
 
       const destLabel = cleanDestType === 'GODOWN'
         ? `Godown: ${destGodown.name}`
@@ -5587,6 +5788,19 @@ app.post('/api/factory-dispatches', async (req, res) => {
       return dispatch;
     });
 
+    if (isSupervisorUser(req)) {
+      return res.json({
+        ...created,
+        estimateNo: null,
+        discountPct: null,
+        discountAmt: null,
+        packingCharge: null,
+        lorryCharge: null,
+        estimateSubtotal: null,
+        estimateTotal: null,
+        items: (created.items || []).map((it) => ({ ...it, rate: null, amount: null }))
+      });
+    }
     res.json(created);
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -5623,6 +5837,30 @@ app.delete('/api/factory-dispatches/:id', async (req, res) => {
           productName: item.productName,
           deltaCartons: item.cartons
         });
+      }
+
+      if (dispatch.salesOrderId && dispatch.destinationType === 'TRANSPORTER') {
+        const order = await tx.salesOrder.findUnique({
+          where: { id: dispatch.salesOrderId },
+          include: { items: true }
+        });
+        if (order) {
+          for (const item of dispatch.items) {
+            const match = order.items.find((oi) => oi.productId === item.productId);
+            if (match) {
+              await tx.salesOrderItem.update({
+                where: { id: match.id },
+                data: { dispatchedQty: Math.max(0, Number(match.dispatchedQty || 0) - item.cartons) }
+              });
+            }
+          }
+          if (order.status === 'DISPATCHED') {
+            await tx.salesOrder.update({
+              where: { id: order.id },
+              data: { status: 'APPROVED' }
+            });
+          }
+        }
       }
 
       await tx.factoryDispatch.delete({ where: { id: dispatch.id } });

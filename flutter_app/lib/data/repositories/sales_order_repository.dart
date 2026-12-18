@@ -84,6 +84,20 @@ class SalesOrderRepository {
     return SalesOrder.fromJson(raw);
   }
 
+  Future<OrderFulfillmentOverview> fetchOrderFulfillment(int id) async {
+    final raw = await _apiClient.getSalesOrderFulfillment(id);
+    return OrderFulfillmentOverview.fromJson(raw);
+  }
+
+  Future<SalesOrder> sendOrderToFactory(int id) async {
+    final raw = await _apiClient.sendSalesOrderToFactory(id);
+    return SalesOrder.fromJson(raw);
+  }
+
+  Future<Map<String, dynamic>> createOrderDispatch(Map<String, dynamic> payload) {
+    return _apiClient.createFactoryDispatch(payload);
+  }
+
   Future<Map<String, dynamic>> approveCustomer(int orderId) {
     return _apiClient.approveSalesOrderCustomer(orderId);
   }

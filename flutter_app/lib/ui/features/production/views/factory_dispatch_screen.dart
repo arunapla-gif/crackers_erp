@@ -1,26 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 
 import 'package:crackers_erp/core/theme/erp_theme.dart';
+import 'package:crackers_erp/core/utils/inr_formatter.dart';
 import 'package:crackers_erp/domain/models/packing_dispatch.dart';
 import 'package:crackers_erp/ui/core/adaptive_shell.dart';
 import 'package:crackers_erp/ui/core/erp_crud_widgets.dart';
 import 'package:crackers_erp/ui/core/erp_status_widgets.dart';
 import 'package:crackers_erp/ui/features/auth/view_models/auth_view_model.dart';
 import 'package:crackers_erp/ui/features/production/view_models/factory_dispatch_view_model.dart';
+import 'package:crackers_erp/ui/features/sales/view_models/billing_view_model.dart';
+import 'estimate_slip_pdf.dart';
 import 'factory_dispatch_pdf.dart';
 
 class FactoryDispatchScreen extends StatefulWidget {
   const FactoryDispatchScreen({
     required this.viewModel,
     required this.authViewModel,
+    this.billingViewModel,
     super.key,
   });
 
   final FactoryDispatchViewModel viewModel;
   final AuthViewModel authViewModel;
+  final BillingViewModel? billingViewModel;
 
   @override
   State<FactoryDispatchScreen> createState() => _FactoryDispatchScreenState();
@@ -905,8 +911,54 @@ class _FactoryDispatchScreenState extends State<FactoryDispatchScreen>
                             color: ErpTheme.slate700,
                           ),
                         ),
+                      if (widget.authViewModel.currentUser?.isSupervisor != true &&
+                          !d.isOwnGodown &&
+                          d.estimateTotal > 0)
+                        ErpBadge(
+                          label:
+                              '${d.displayEstimateNo}: ${formatInr(d.estimateTotal)}',
+                          backgroundColor: ErpTheme.ordersEmeraldSoft,
+                          foregroundColor: ErpTheme.ordersEmerald,
+                        ),
                     ],
                   ),
+                  if (widget.authViewModel.currentUser?.isSupervisor != true &&
+                      !d.isOwnGodown) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            await Printing.layoutPdf(
+                              name: 'Estimate_${d.displayEstimateNo}.pdf',
+                              onLayout: (_) => buildDispatchEstimateSlipPdf(d),
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.receipt_long_outlined,
+                            size: 16,
+                          ),
+                          label: const Text('Estimate Slip PDF'),
+                        ),
+                        if (widget.billingViewModel != null)
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final bvm = widget.billingViewModel!;
+                              await bvm.initialize();
+                              bvm.loadFactoryDispatch(d);
+                              if (mounted) context.go('/billing');
+                            },
+                            icon: const Icon(
+                              Icons.receipt_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('Make GST Bill'),
+                          ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   Container(
                     width: double.infinity,

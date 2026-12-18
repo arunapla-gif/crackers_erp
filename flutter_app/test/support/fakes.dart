@@ -1123,6 +1123,35 @@ class FakeApiClient implements ApiClient {
   }
 
   @override
+  Future<Map<String, dynamic>> getSalesOrderFulfillment(int id) async {
+    final order = [...pendingOrdersData, ...approvedOrdersData].firstWhere(
+      (o) => o['id'] == id,
+      orElse: () => {'id': id, 'items': <dynamic>[]},
+    );
+    return {
+      'order': order,
+      'godowns': godownsData,
+      'transporters': transportersData,
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> sendSalesOrderToFactory(int id) async {
+    final idx = pendingOrdersData.indexWhere((o) => o['id'] == id);
+    if (idx >= 0) {
+      final updated = {
+        ...pendingOrdersData[idx],
+        'status': 'APPROVED',
+        'sentToFactory': true,
+      };
+      pendingOrdersData.removeAt(idx);
+      approvedOrdersData.insert(0, updated);
+      return updated;
+    }
+    return {'id': id, 'status': 'APPROVED', 'sentToFactory': true};
+  }
+
+  @override
   Future<Map<String, dynamic>> approveSalesOrderCustomer(int id) async {
     final idx = pendingOrdersData.indexWhere((o) => o['id'] == id);
     final order = idx >= 0 ? pendingOrdersData[idx] : <String, dynamic>{};

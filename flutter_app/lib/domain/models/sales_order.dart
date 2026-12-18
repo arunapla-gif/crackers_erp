@@ -57,6 +57,7 @@ class SalesOrderItem {
     this.productId,
     required this.product,
     required this.qty,
+    this.dispatchedQty = 0,
     required this.rate,
     required this.total,
   });
@@ -65,8 +66,11 @@ class SalesOrderItem {
   final int? productId;
   final String product;
   final int qty; // Cases
+  final int dispatchedQty;
   final double rate;
   final double total;
+
+  int get pendingQty => (qty - dispatchedQty).clamp(0, qty);
 
   factory SalesOrderItem.fromJson(Map<String, dynamic> json) {
     return SalesOrderItem(
@@ -74,6 +78,7 @@ class SalesOrderItem {
       productId: json['productId'] == null ? null : parseInt(json['productId']),
       product: (json['product'] ?? '').toString(),
       qty: parseInt(json['qty'], fallback: 1),
+      dispatchedQty: parseInt(json['dispatchedQty']),
       rate: parseDouble(json['rate']),
       total: parseDouble(json['total']),
     );
@@ -106,6 +111,7 @@ class SalesOrder {
     this.packingCharge = 0,
     this.netTotal = 0,
     this.notes,
+    this.sentToFactory = false,
     required this.items,
     required this.createdAt,
     required this.updatedAt,
@@ -125,6 +131,7 @@ class SalesOrder {
   final double packingCharge;
   final double netTotal;
   final String? notes;
+  final bool sentToFactory;
   final List<SalesOrderItem> items;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -189,6 +196,7 @@ class SalesOrder {
       packingCharge: parseDouble(json['packingCharge']),
       netTotal: parseDouble(json['netTotal']),
       notes: parseOptionalString(json['notes']),
+      sentToFactory: json['sentToFactory'] == true,
       items: items,
       createdAt: parseDateTime(json['createdAt']),
       updatedAt: parseDateTime(json['updatedAt']),
@@ -267,4 +275,130 @@ class VerifyCustomerLeadArgs {
 
   final int orderId;
   final SalesOrderLeadCustomer leadData;
+}
+
+class OrderFulfillmentGodown {
+  const OrderFulfillmentGodown({required this.id, required this.name});
+
+  final int id;
+  final String name;
+
+  factory OrderFulfillmentGodown.fromJson(Map<String, dynamic> json) {
+    return OrderFulfillmentGodown(
+      id: parseInt(json['id']),
+      name: (json['name'] ?? '').toString(),
+    );
+  }
+}
+
+class OrderFulfillmentTransporter {
+  const OrderFulfillmentTransporter({
+    required this.id,
+    required this.name,
+    this.city,
+  });
+
+  final int id;
+  final String name;
+  final String? city;
+
+  factory OrderFulfillmentTransporter.fromJson(Map<String, dynamic> json) {
+    return OrderFulfillmentTransporter(
+      id: parseInt(json['id']),
+      name: (json['name'] ?? '').toString(),
+      city: parseOptionalString(json['city']),
+    );
+  }
+}
+
+class OrderFulfillmentItem {
+  const OrderFulfillmentItem({
+    required this.id,
+    this.productId,
+    required this.product,
+    required this.boxesPerCase,
+    required this.orderedQty,
+    required this.dispatchedQty,
+    required this.pendingQty,
+    required this.rate,
+    required this.godownStock,
+  });
+
+  final int id;
+  final int? productId;
+  final String product;
+  final int boxesPerCase;
+  final int orderedQty;
+  final int dispatchedQty;
+  final int pendingQty;
+  final double rate;
+  final Map<int, int> godownStock;
+
+  int stockInGodown(int godownId) => godownStock[godownId] ?? 0;
+
+  factory OrderFulfillmentItem.fromJson(Map<String, dynamic> json) {
+    final rawStock = json['godownStock'];
+    final stockMap = <int, int>{};
+    if (rawStock is Map) {
+      rawStock.forEach((k, v) {
+        final gid = int.tryParse(k.toString());
+        if (gid != null) stockMap[gid] = parseInt(v);
+      });
+    }
+    return OrderFulfillmentItem(
+      id: parseInt(json['id']),
+      productId: json['productId'] == null ? null : parseInt(json['productId']),
+      product: (json['product'] ?? '').toString(),
+      boxesPerCase: parseInt(json['boxesPerCase'], fallback: 1),
+      orderedQty: parseInt(json['orderedQty'], fallback: parseInt(json['qty'])),
+      dispatchedQty: parseInt(json['dispatchedQty']),
+      pendingQty: parseInt(json['pendingQty']),
+      rate: parseDouble(json['rate']),
+      godownStock: stockMap,
+    );
+  }
+}
+
+class OrderFulfillmentOverview {
+  const OrderFulfillmentOverview({
+    required this.order,
+    required this.items,
+    required this.godowns,
+    required this.transporters,
+  });
+
+  final SalesOrder order;
+  final List<OrderFulfillmentItem> items;
+  final List<OrderFulfillmentGodown> godowns;
+  final List<OrderFulfillmentTransporter> transporters;
+
+  factory OrderFulfillmentOverview.fromJson(Map<String, dynamic> json) {
+    final orderJson = json['order'] is Map<String, dynamic>
+        ? json['order'] as Map<String, dynamic>
+        : <String, dynamic>{};
+    final rawItems = orderJson['items'] is List
+        ? orderJson['items'] as List<dynamic>
+        : const <dynamic>[];
+    final rawGodowns = json['godowns'] is List
+        ? json['godowns'] as List<dynamic>
+        : const <dynamic>[];
+    final rawTrans = json['transporters'] is List
+        ? json['transporters'] as List<dynamic>
+        : const <dynamic>[];
+    return OrderFulfillmentOverview(
+      order: SalesOrder.fromJson(orderJson),
+      items: rawItems
+          .whereType<Map<String, dynamic>>()
+          .map(OrderFulfillmentItem.fromJson)
+          .toList(),
+      godowns: rawGodowns
+          .whereType<Map<String, dynamic>>()
+          .map(OrderFulfillmentGodown.fromJson)
+          .toList(),
+      transporters: rawTrans
+          .whereType<Map<String, dynamic>>()
+          .map(OrderFulfillmentTransporter.fromJson)
+          .toList(),
+    );
+  }
 }

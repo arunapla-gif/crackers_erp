@@ -10,6 +10,7 @@ import 'package:crackers_erp/ui/core/adaptive_shell.dart';
 import 'package:crackers_erp/ui/core/erp_crud_widgets.dart';
 import 'package:crackers_erp/ui/core/erp_status_widgets.dart';
 import 'package:crackers_erp/ui/features/factory_orders/views/factory_order_pdf.dart';
+import 'package:crackers_erp/ui/features/production/views/estimate_slip_pdf.dart';
 import 'package:crackers_erp/ui/features/sales/view_models/billing_view_model.dart';
 import 'package:crackers_erp/ui/features/sales/view_models/pending_orders_view_model.dart';
 import 'package:crackers_erp/ui/features/sales/views/proforma_pdf.dart';
@@ -105,6 +106,295 @@ class _PendingOrdersScreenState extends State<PendingOrdersScreen> {
     );
     if (ok && mounted) {
       await widget.viewModel.confirmProformaOrder(order.id);
+    }
+  }
+
+  Future<void> _openFulfillmentSplit(SalesOrder order) async {
+    if (order.customerId == null) {
+      await showErpConfirmDialog(
+        context: context,
+        title: 'Verify Customer First',
+        message:
+            'Please verify/approve the new customer lead before splitting or dispatching.',
+        confirmLabel: 'OK',
+      );
+      return;
+    }
+    final overview = await widget.viewModel.fetchFulfillment(order.id);
+    if (!mounted || overview == null) return;
+    if (overview.godowns.isEmpty) return;
+
+    int selectedGodownId = overview.godowns.first.id;
+    int? selectedTransporterId = overview.transporters.isNotEmpty
+        ? overview.transporters.first.id
+        : null;
+    final lrCtrl = TextEditingController();
+    final vehCtrl = TextEditingController();
+    final packCtrl = TextEditingController(
+      text: order.packingCharge > 0
+          ? order.packingCharge.toStringAsFixed(0)
+          : '',
+    );
+    final lorryCtrl = TextEditingController();
+    final qtyCtrls = <int, TextEditingController>{};
+
+    void prefillForGodown(int gid) {
+      for (final item in overview.items) {
+        final avail = item.stockInGodown(gid);
+        final suggested = item.pendingQty < avail ? item.pendingQty : avail;
+        final ctrl = qtyCtrls.putIfAbsent(
+          item.id,
+          () => TextEditingController(),
+        );
+        ctrl.text = suggested > 0 ? '$suggested' : '0';
+      }
+    }
+
+    prefillForGodown(selectedGodownId);
+
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            title: Text(
+              'Fulfillment Split • ${order.displayOrderNo}',
+              style: const TextStyle(fontWeight: FontWeight.w900),
+            ),
+            content: SizedBox(
+              width: 680,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Customer: ${order.displayCustomerName}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: ErpTheme.slate700,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            initialValue: selectedGodownId,
+                            decoration: const InputDecoration(
+                              labelText: 'Dispatch From Godown',
+                            ),
+                            items: [
+                              for (final g in overview.godowns)
+                                DropdownMenuItem(
+                                  value: g.id,
+                                  child: Text(g.name),
+                                ),
+                            ],
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setDialogState(() {
+                                selectedGodownId = v;
+                                prefillForGodown(v);
+                              });
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            initialValue: selectedTransporterId,
+                            decoration: const InputDecoration(
+                              labelText: 'Transporter',
+                            ),
+                            items: [
+                              for (final t in overview.transporters)
+                                DropdownMenuItem(
+                                  value: t.id,
+                                  child: Text(
+                                    t.city != null && t.city!.isNotEmpty
+                                        ? '${t.name} (${t.city})'
+                                        : t.name,
+                                  ),
+                                ),
+                            ],
+                            onChanged: (v) => setDialogState(() {
+                              selectedTransporterId = v;
+                            }),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: lrCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'LR No (Optional)',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: vehCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Vehicle No (Optional)',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: packCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Packing (₹)',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: lorryCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Lorry (₹)',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'ITEMS & LIVE GODOWN STOCK (CASES)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                        color: ErpTheme.slate500,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final item in overview.items) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: ErpTheme.slate50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: ErpTheme.slate200),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.product,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Ord: ${item.orderedQty} • Disp: ${item.dispatchedQty} • Pend: ${item.pendingQty} • Stock here: ${item.stockInGodown(selectedGodownId)}',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: ErpTheme.slate500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            SizedBox(
+                              width: 90,
+                              child: TextField(
+                                controller: qtyCtrls[item.id],
+                                keyboardType: TextInputType.number,
+                                textAlign: TextAlign.center,
+                                decoration: const InputDecoration(
+                                  labelText: 'Dispatch',
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 8,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(null),
+                child: const Text('Cancel'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(ctx).pop('FACTORY'),
+                icon: const Icon(Icons.factory_outlined, size: 18),
+                label: const Text('Send Balance to Factory'),
+              ),
+              FilledButton.icon(
+                onPressed: () => Navigator.of(ctx).pop('DISPATCH'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: ErpTheme.ordersEmerald,
+                ),
+                icon: const Icon(Icons.local_shipping_outlined, size: 18),
+                label: const Text('Dispatch & Estimate Slip'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (!mounted) return;
+    if (action == 'FACTORY') {
+      await widget.viewModel.sendOrderToFactory(order.id);
+    } else if (action == 'DISPATCH') {
+      final dispatchItems = <Map<String, dynamic>>[];
+      for (final item in overview.items) {
+        final q = int.tryParse(qtyCtrls[item.id]?.text.trim() ?? '0') ?? 0;
+        if (q > 0 && item.productId != null) {
+          dispatchItems.add({
+            'productId': item.productId,
+            'cartons': q,
+            'rate': item.rate,
+          });
+        }
+      }
+      if (dispatchItems.isEmpty) return;
+      final record = await widget.viewModel.dispatchOrderFromGodown(
+        salesOrderId: order.id,
+        fromGodownId: selectedGodownId,
+        customerId: order.customerId,
+        customerName: order.displayCustomerName,
+        transporterId: selectedTransporterId,
+        lrNumber: lrCtrl.text,
+        vehicleNo: vehCtrl.text,
+        discountPct: order.discountPct,
+        packingCharge: double.tryParse(packCtrl.text.trim()) ?? 0,
+        lorryCharge: double.tryParse(lorryCtrl.text.trim()) ?? 0,
+        items: dispatchItems,
+      );
+      if (record != null && mounted) {
+        await Printing.layoutPdf(
+          name: 'Estimate_${record.displayEstimateNo}.pdf',
+          onLayout: (_) => buildDispatchEstimateSlipPdf(record),
+        );
+      }
     }
   }
 
@@ -233,6 +523,8 @@ class _PendingOrdersScreenState extends State<PendingOrdersScreen> {
                                         _printFactorySlip(order),
                                     onPrintProforma: () =>
                                         _printProforma(order),
+                                    onFulfillmentSplit: () =>
+                                        _openFulfillmentSplit(order),
                                   ),
                                 ),
                               ),
@@ -261,6 +553,7 @@ class _OrderCard extends StatelessWidget {
     required this.onReject,
     required this.onPrintFactory,
     required this.onPrintProforma,
+    required this.onFulfillmentSplit,
   });
 
   final SalesOrder order;
@@ -273,6 +566,7 @@ class _OrderCard extends StatelessWidget {
   final VoidCallback onReject;
   final VoidCallback onPrintFactory;
   final VoidCallback onPrintProforma;
+  final VoidCallback onFulfillmentSplit;
 
   @override
   Widget build(BuildContext context) {
@@ -516,12 +810,27 @@ class _OrderCard extends StatelessWidget {
                           label: const Text('Verify Lead in Master'),
                         )
                       else
-                        FilledButton(
-                          onPressed: isBusy ? null : onApproveAndCreatePerforma,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: ErpTheme.salesBlueDark,
-                          ),
-                          child: const Text('Approve & Create Performa'),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: isBusy ? null : onFulfillmentSplit,
+                              icon: const Icon(
+                                Icons.call_split_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Check Stock & Split'),
+                            ),
+                            FilledButton(
+                              onPressed:
+                                  isBusy ? null : onApproveAndCreatePerforma,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: ErpTheme.salesBlueDark,
+                              ),
+                              child: const Text('Approve & Create Performa'),
+                            ),
+                          ],
                         ),
                     ],
                   )
@@ -573,6 +882,11 @@ class _OrderCard extends StatelessWidget {
                     spacing: 10,
                     runSpacing: 8,
                     children: [
+                      OutlinedButton.icon(
+                        onPressed: isBusy ? null : onFulfillmentSplit,
+                        icon: const Icon(Icons.call_split_rounded, size: 18),
+                        label: const Text('Dispatch / Split'),
+                      ),
                       OutlinedButton.icon(
                         onPressed: onPrintProforma,
                         icon: const Icon(
