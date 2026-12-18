@@ -887,10 +887,23 @@ app.post('/api/invoices', async (req, res) => {
   if (isSupervisorUser(req)) {
     return res.status(403).json({ error: 'Access denied.' });
   }
-  const { series, number, date, customer, customerAddress, state, vehicleNo, distance, transporterId, ewayBillNo, companyProfileId, dispatchAddress, subtotal, cgst, sgst, igst, tax, grand_total, items, charges, repId } = req.body;
+  const { isEdit, series, number, date, customer, customerAddress, state, vehicleNo, distance, transporterId, ewayBillNo, companyProfileId, dispatchAddress, subtotal, cgst, sgst, igst, tax, grand_total, items, charges, repId } = req.body;
   try {
+    const cleanNumber = String(number || '').trim();
+    if (!cleanNumber) {
+      return res.status(400).json({ error: 'Invoice number is required.' });
+    }
+    const existingInv = await prisma.invoice.findUnique({ where: { number: cleanNumber } });
+    if (existingInv && !isEdit) {
+      return res.status(400).json({
+        error: `Document ${cleanNumber} already exists. Open it from Billing History to edit.`
+      });
+    }
+    const allowed = await canAccessModule(req, 'billing', existingInv ? 'edit' : 'add');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
     const invoice = await prisma.$transaction(async (tx) => {
-      const isNew = !(await tx.invoice.findUnique({ where: { number } }));
+      const isNew = !existingInv;
       
       const dataObj = { 
         series, date: new Date(date), customer, customerAddress, state, vehicleNo, distance: distance ? parseInt(distance) : null, transporterId, ewayBillNo, companyProfileId: companyProfileId ? parseInt(companyProfileId) : null, dispatchAddress, subtotal, cgst, sgst, igst, tax, grand_total,
@@ -898,9 +911,9 @@ app.post('/api/invoices', async (req, res) => {
       };
 
       const inv = await tx.invoice.upsert({
-        where: { number },
+        where: { number: cleanNumber },
         update: dataObj,
-        create: { number, ...dataObj },
+        create: { number: cleanNumber, ...dataObj },
       });
 
       if (isNew && series && companyProfileId) {
@@ -958,6 +971,15 @@ app.post('/api/invoices', async (req, res) => {
           }))
         });
       }
+
+      await writeAuditLog(tx, req, {
+        module: 'Billing',
+        action: isNew ? 'CREATE' : 'UPDATE',
+        recordId: inv.id,
+        targetDate: date,
+        summary: `${isNew ? 'Created' : 'Updated'} GST document ${cleanNumber} for ${customer || 'Customer'} (₹${Number(grand_total || 0).toFixed(2)})`,
+        afterData: { id: inv.id, number: cleanNumber, customer, grand_total: Number(grand_total || 0) }
+      });
 
       return inv;
     });
@@ -2774,6 +2796,10 @@ app.get('/api/history/invoices', async (req, res) => {
     if (isSupervisorUser(req)) {
       return res.status(403).json({ error: 'Access denied.' });
     }
+    const allowed =
+      (await canAccessModule(req, 'billing', 'view')) ||
+      (await canAccessModule(req, 'reports', 'view'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
     const where = {};
     if (req.user && req.user.role === 'REP') {
       where.repId = req.user.id;
@@ -4394,6 +4420,13 @@ app.get('/api/gstin/:gstin', async (req, res) => {
 
 app.get('/api/ewaybill/reports/recent', async (req, res) => {
   try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const allowed =
+      (await canAccessModule(req, 'reports', 'view')) ||
+      (await canAccessModule(req, 'billing', 'view'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
     const days = parseInt(req.query.days) || 7;
     const email = process.env.WHITEBOOKS_EMAIL?.trim();
     const username = process.env.WHITEBOOKS_USERNAME?.trim();

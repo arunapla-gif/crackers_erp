@@ -163,8 +163,10 @@ class AppRouter {
             ),
             GoRoute(
               path: '/billing-history',
-              builder: (context, state) =>
-                  BillingHistoryScreen(viewModel: billingHistoryViewModel),
+              builder: (context, state) => BillingHistoryScreen(
+                viewModel: billingHistoryViewModel,
+                billingViewModel: billingViewModel,
+              ),
             ),
             GoRoute(
               path: '/sales-order',

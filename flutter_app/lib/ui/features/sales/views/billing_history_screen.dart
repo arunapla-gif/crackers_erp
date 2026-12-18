@@ -11,11 +11,17 @@ import 'package:crackers_erp/ui/core/adaptive_shell.dart';
 import 'package:crackers_erp/ui/core/erp_crud_widgets.dart';
 import 'package:crackers_erp/ui/core/erp_status_widgets.dart';
 import 'package:crackers_erp/ui/features/sales/view_models/billing_history_view_model.dart';
+import 'package:crackers_erp/ui/features/sales/view_models/billing_view_model.dart';
 
 class BillingHistoryScreen extends StatefulWidget {
-  const BillingHistoryScreen({required this.viewModel, super.key});
+  const BillingHistoryScreen({
+    required this.viewModel,
+    this.billingViewModel,
+    super.key,
+  });
 
   final BillingHistoryViewModel viewModel;
+  final BillingViewModel? billingViewModel;
 
   @override
   State<BillingHistoryScreen> createState() => _BillingHistoryScreenState();
@@ -215,6 +221,24 @@ class _BillingHistoryScreenState extends State<BillingHistoryScreen> {
                                           ),
                                         ),
                                         const SizedBox(width: 10),
+                                        if (widget.billingViewModel != null) ...[
+                                          OutlinedButton.icon(
+                                            onPressed: () async {
+                                              final bvm = widget.billingViewModel!;
+                                              await bvm.initialize();
+                                              bvm.loadInvoiceForEdit(item);
+                                              if (context.mounted) {
+                                                context.go('/billing');
+                                              }
+                                            },
+                                            icon: const Icon(
+                                              Icons.edit_outlined,
+                                              size: 16,
+                                            ),
+                                            label: const Text('Edit'),
+                                          ),
+                                          const SizedBox(width: 8),
+                                        ],
                                         FilledButton.tonalIcon(
                                           onPressed: () => _confirmPrint(item),
                                           icon: const Icon(

@@ -54,6 +54,7 @@ class BillingViewModel extends ChangeNotifier {
   bool _isSaving = false;
   bool _isGeneratingEway = false;
   bool _isGatewayOpen = false;
+  bool _isEditingExisting = false;
   bool _initializedMasters = false;
   String? _errorMessage;
   String? _successMessage;
@@ -75,6 +76,7 @@ class BillingViewModel extends ChangeNotifier {
   bool get isSaving => _isSaving;
   bool get isGeneratingEway => _isGeneratingEway;
   bool get isGatewayOpen => _isGatewayOpen;
+  bool get isEditingExisting => _isEditingExisting;
   String? get errorMessage => _errorMessage;
   String? get successMessage => _successMessage;
 
@@ -621,6 +623,7 @@ class BillingViewModel extends ChangeNotifier {
 
     try {
       final payload = <String, dynamic>{
+        'isEdit': _isEditingExisting,
         'series': _header.series,
         'number': fullNumber,
         'date': _header.date,
@@ -694,6 +697,7 @@ class BillingViewModel extends ChangeNotifier {
       _rows = [BillingRow(id: _nextLocalId(), product: '')];
       _chargeRows = [AdditionalChargeRow(id: _nextLocalId())];
       _customRates = const {};
+      _isEditingExisting = false;
       _header = _header.copyWith(
         customer: '',
         customerAddress: '',
@@ -883,6 +887,67 @@ class BillingViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void loadInvoiceForEdit(InvoiceRecord inv) {
+    _isEditingExisting = true;
+    final prefix = inv.series ?? '';
+    final rawNo = prefix.isNotEmpty && inv.number.startsWith(prefix)
+        ? inv.number.substring(prefix.length)
+        : inv.number;
+    final upperNum = inv.number.toUpperCase();
+    _docType = upperNum.startsWith('EST')
+        ? 'EST'
+        : upperNum.startsWith('PRO')
+        ? 'PRO'
+        : 'INV';
+    _billState = inv.state ?? _billState;
+    _header = BillingHeader(
+      date: toIsoCalendarDate(inv.date),
+      series: prefix,
+      number: rawNo,
+      customer: inv.customer ?? '',
+      customerAddress: inv.customerAddress ?? '',
+      vehicleNo: inv.vehicleNo ?? '',
+      distance: inv.distance?.toString() ?? '',
+      transporterId: inv.transporterId ?? '',
+      ewayBillNo: inv.ewayBillNo ?? '',
+      companyProfileId: inv.companyProfileId ?? _header.companyProfileId,
+      dispatchAddress: inv.dispatchAddress ?? _header.dispatchAddress,
+    );
+    _rows = inv.items.isNotEmpty
+        ? inv.items.asMap().entries.map((entry) {
+            final it = entry.value;
+            return BillingRow(
+              id: _nextLocalId() + entry.key,
+              productId: it.productId,
+              product: it.product,
+              hsn: it.hsn ?? '3604',
+              qty: it.qty,
+              rate: it.rate,
+              tax: it.tax,
+              amount: it.total,
+            );
+          }).toList()
+        : [BillingRow(id: _nextLocalId(), product: '')];
+    _chargeRows = inv.charges.isNotEmpty
+        ? inv.charges.asMap().entries.map((entry) {
+            final c = entry.value;
+            return AdditionalChargeRow(
+              id: _nextLocalId() + 100 + entry.key,
+              name: c.name,
+              source: c.source,
+              mode: c.mode,
+              type: c.type,
+              value: c.value,
+              amount: c.amount,
+            );
+          }).toList()
+        : [AdditionalChargeRow(id: _nextLocalId())];
+    _isGatewayOpen = false;
+    _recalculate();
+    _persistDraft();
+    notifyListeners();
+  }
+
   void clearMessages() {
     _errorMessage = null;
     _successMessage = null;
@@ -890,6 +955,7 @@ class BillingViewModel extends ChangeNotifier {
   }
 
   void reset() {
+    _isEditingExisting = false;
     _docType = 'INV';
     _header = BillingHeader(
       date: toIsoCalendarDate(DateTime.now()),
