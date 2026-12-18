@@ -1152,6 +1152,33 @@ class FakeApiClient implements ApiClient {
   }
 
   @override
+  Future<Map<String, dynamic>> getCustomerLedger() async => {
+    'totals': {'totalReceivable': 0, 'totalCollected': 0, 'totalPending': 0},
+    'customers': <dynamic>[],
+    'recentPayments': <dynamic>[],
+  };
+
+  @override
+  Future<Map<String, dynamic>> getCustomerLedgerDetail(int customerId) async => {
+    'customer': {'id': customerId, 'name': 'Test Customer'},
+    'currentBalance': 0,
+    'entries': <dynamic>[],
+  };
+
+  @override
+  Future<Map<String, dynamic>> createCustomerPayment(
+    Map<String, dynamic> payload,
+  ) async => {
+    'id': 1,
+    'receiptNo': 'RCP-0001',
+    'date': DateTime.now().toIso8601String(),
+    ...payload,
+  };
+
+  @override
+  Future<void> deleteCustomerPayment(int id) async {}
+
+  @override
   Future<Map<String, dynamic>> approveSalesOrderCustomer(int id) async {
     final idx = pendingOrdersData.indexWhere((o) => o['id'] == id);
     final order = idx >= 0 ? pendingOrdersData[idx] : <String, dynamic>{};

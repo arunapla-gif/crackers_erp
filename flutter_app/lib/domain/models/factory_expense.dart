@@ -78,6 +78,7 @@ class MonthlyExpenseSummary {
     this.casesPacked = 0,
     this.overheadPerCase = 0,
     this.totalSales = 0,
+    this.gstBilledTotal = 0,
     this.totalCost = 0,
     this.netMargin = 0,
   });
@@ -93,6 +94,7 @@ class MonthlyExpenseSummary {
   final int casesPacked;
   final double overheadPerCase;
   final double totalSales;
+  final double gstBilledTotal;
   final double totalCost;
   final double netMargin;
 
@@ -121,6 +123,7 @@ class MonthlyExpenseSummary {
       casesPacked: parseInt(json['casesPacked']),
       overheadPerCase: parseDouble(json['overheadPerCase']),
       totalSales: parseDouble(json['totalSales']),
+      gstBilledTotal: parseDouble(json['gstBilledTotal']),
       totalCost: parseDouble(json['totalCost']),
       netMargin: parseDouble(json['netMargin']),
     );

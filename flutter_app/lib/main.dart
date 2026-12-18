@@ -46,6 +46,7 @@ import 'ui/features/production/view_models/factory_dispatch_view_model.dart';
 import 'ui/features/production/view_models/packing_view_model.dart';
 import 'ui/features/sales/view_models/billing_history_view_model.dart';
 import 'ui/features/sales/view_models/billing_view_model.dart';
+import 'ui/features/sales/view_models/customer_ledger_view_model.dart';
 import 'ui/features/sales/view_models/pending_orders_view_model.dart';
 import 'ui/features/sales/view_models/sales_order_view_model.dart';
 
@@ -161,6 +162,9 @@ Future<void> main() async {
     inventoryRepository: inventoryRepository,
     masterRepository: masterRepository,
   );
+  final customerLedgerViewModel = CustomerLedgerViewModel(
+    salesOrderRepository: salesOrderRepository,
+  );
   final payrollViewModel = PayrollViewModel(
     employeeRepository: employeeRepository,
     payrollRepository: payrollRepository,
@@ -209,6 +213,7 @@ Future<void> main() async {
       transferViewModel.reset();
       inventoryHistoryViewModel.reset();
       factoryExpensesViewModel.reset();
+      customerLedgerViewModel.reset();
       payrollViewModel.reset();
       companyProfileViewModel.reset();
       userMasterViewModel.reset();
@@ -244,6 +249,7 @@ Future<void> main() async {
     transferViewModel: transferViewModel,
     inventoryHistoryViewModel: inventoryHistoryViewModel,
     factoryExpensesViewModel: factoryExpensesViewModel,
+    customerLedgerViewModel: customerLedgerViewModel,
     payrollViewModel: payrollViewModel,
     companyProfileViewModel: companyProfileViewModel,
     userMasterViewModel: userMasterViewModel,

@@ -82,6 +82,10 @@ abstract class ApiClient {
   Future<Map<String, dynamic>> confirmSalesOrder(int id);
   Future<Map<String, dynamic>> getSalesOrderFulfillment(int id);
   Future<Map<String, dynamic>> sendSalesOrderToFactory(int id);
+  Future<Map<String, dynamic>> getCustomerLedger();
+  Future<Map<String, dynamic>> getCustomerLedgerDetail(int customerId);
+  Future<Map<String, dynamic>> createCustomerPayment(Map<String, dynamic> payload);
+  Future<void> deleteCustomerPayment(int id);
   Future<Map<String, dynamic>> approveSalesOrderCustomer(int id);
   Future<Map<String, dynamic>> linkCustomerToOrder(int orderId, int customerId);
   Future<Map<String, dynamic>> updateSalesOrderStatus(int id, String status);
@@ -728,6 +732,38 @@ class HttpApiClient implements ApiClient {
       path: '/sales-orders/$id/send-to-factory',
     );
     return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> getCustomerLedger() async {
+    final res = await _send(method: 'GET', path: '/customer-ledger');
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> getCustomerLedgerDetail(int customerId) async {
+    final res = await _send(
+      method: 'GET',
+      path: '/customer-ledger/$customerId',
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> createCustomerPayment(
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await _send(
+      method: 'POST',
+      path: '/customer-payments',
+      body: payload,
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<void> deleteCustomerPayment(int id) async {
+    await _send(method: 'DELETE', path: '/customer-payments/$id');
   }
 
   @override

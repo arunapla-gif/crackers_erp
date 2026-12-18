@@ -193,12 +193,18 @@ class _FactoryExpensesScreenState extends State<FactoryExpensesScreen> {
                       icon: Icons.pie_chart_outline_rounded,
                     ),
                     ErpStatTile(
-                      label: 'Sales (${formatInr(s.totalSales)}) Net',
+                      label: 'Est. Sales (${formatInr(s.totalSales)}) Net',
                       value: formatInr(s.netMargin),
                       accentColor: s.netMargin >= 0
                           ? ErpTheme.ordersEmerald
                           : ErpTheme.dangerRose,
                       icon: Icons.trending_up_rounded,
+                    ),
+                    ErpStatTile(
+                      label: 'GST Billed (Ref)',
+                      value: formatInr(s.gstBilledTotal),
+                      accentColor: ErpTheme.salesBlue,
+                      icon: Icons.receipt_outlined,
                     ),
                   ],
                 ),

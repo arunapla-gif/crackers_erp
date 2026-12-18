@@ -1,3 +1,4 @@
+import '../../domain/models/customer_ledger.dart';
 import '../../domain/models/factory_order.dart';
 import '../../domain/models/sales_order.dart';
 import '../services/api_client.dart';
@@ -96,6 +97,27 @@ class SalesOrderRepository {
 
   Future<Map<String, dynamic>> createOrderDispatch(Map<String, dynamic> payload) {
     return _apiClient.createFactoryDispatch(payload);
+  }
+
+  Future<CustomerLedgerOverview> fetchCustomerLedger() async {
+    final raw = await _apiClient.getCustomerLedger();
+    return CustomerLedgerOverview.fromJson(raw);
+  }
+
+  Future<CustomerLedgerDetail> fetchCustomerLedgerDetail(int customerId) async {
+    final raw = await _apiClient.getCustomerLedgerDetail(customerId);
+    return CustomerLedgerDetail.fromJson(raw);
+  }
+
+  Future<CustomerPaymentRecord> recordCustomerPayment(
+    Map<String, dynamic> payload,
+  ) async {
+    final raw = await _apiClient.createCustomerPayment(payload);
+    return CustomerPaymentRecord.fromJson(raw);
+  }
+
+  Future<void> deleteCustomerPayment(int id) {
+    return _apiClient.deleteCustomerPayment(id);
   }
 
   Future<Map<String, dynamic>> approveCustomer(int orderId) {

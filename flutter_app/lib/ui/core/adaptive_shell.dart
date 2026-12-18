@@ -253,6 +253,13 @@ ErpRouteMeta resolveRouteMeta(
       section: ErpSection.admin,
     );
   }
+  if (location.startsWith('/customer-ledger')) {
+    return const ErpRouteMeta(
+      title: 'Customer Ledger',
+      badge: 'LEDGER',
+      section: ErpSection.sales,
+    );
+  }
   if (location.startsWith('/employees')) {
     return const ErpRouteMeta(
       title: 'Employee Master',
@@ -719,6 +726,16 @@ class _ErpAdminStaffShell extends StatelessWidget {
         title: 'Pending Orders',
         subtitle: 'Review rep orders',
         icon: Icons.notifications_active_outlined,
+      ),
+    if (user.canView('reports') ||
+        user.canView('billing') ||
+        user.canView('customers'))
+      const ErpNavMenuItem(
+        id: 'customer-ledger',
+        path: '/customer-ledger',
+        title: 'Customer Ledger',
+        subtitle: 'Estimates & payments',
+        icon: Icons.account_balance_wallet_outlined,
       ),
     if (user.canView('billing')) ...[
       const ErpNavMenuItem(

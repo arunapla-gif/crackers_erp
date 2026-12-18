@@ -33,6 +33,8 @@ import 'package:crackers_erp/ui/features/inventory/views/godown_stock_screen.dar
 import 'package:crackers_erp/ui/features/inventory/views/inventory_history_screen.dart';
 import 'package:crackers_erp/ui/features/inventory/views/purchase_entry_screen.dart';
 import 'package:crackers_erp/ui/features/inventory/views/stock_transfer_screen.dart';
+import 'package:crackers_erp/ui/features/sales/view_models/customer_ledger_view_model.dart';
+import 'package:crackers_erp/ui/features/sales/views/customer_ledger_screen.dart';
 import 'package:crackers_erp/ui/features/legacy/view_models/legacy_view_model.dart';
 import 'package:crackers_erp/ui/features/legacy/views/legacy_dashboard_screen.dart';
 import 'package:crackers_erp/ui/features/masters/view_models/customer_master_view_model.dart';
@@ -94,6 +96,7 @@ class AppRouter {
     required this.transferViewModel,
     required this.inventoryHistoryViewModel,
     this.factoryExpensesViewModel,
+    this.customerLedgerViewModel,
     required this.payrollViewModel,
     required this.companyProfileViewModel,
     required this.userMasterViewModel,
@@ -315,6 +318,13 @@ class AppRouter {
                   viewModel: factoryExpensesViewModel!,
                 ),
               ),
+            if (customerLedgerViewModel != null)
+              GoRoute(
+                path: '/customer-ledger',
+                builder: (context, state) => CustomerLedgerScreen(
+                  viewModel: customerLedgerViewModel!,
+                ),
+              ),
 
             // Admin & Legacy Portal
             GoRoute(
@@ -376,6 +386,7 @@ class AppRouter {
   final TransferViewModel transferViewModel;
   final InventoryHistoryViewModel inventoryHistoryViewModel;
   final FactoryExpensesViewModel? factoryExpensesViewModel;
+  final CustomerLedgerViewModel? customerLedgerViewModel;
   final PayrollViewModel payrollViewModel;
   final CompanyProfileViewModel companyProfileViewModel;
   final UserMasterViewModel userMasterViewModel;
@@ -435,6 +446,11 @@ class AppRouter {
     if (loc.startsWith('/payroll')) return user.canView('payroll');
     if (loc.startsWith('/expenses')) {
       return user.canView('reports') || user.canView('payroll');
+    }
+    if (loc.startsWith('/customer-ledger')) {
+      return user.canView('reports') ||
+          user.canView('billing') ||
+          user.canView('customers');
     }
     if (loc.startsWith('/inventory-history') ||
         loc.startsWith('/eway-bills') ||

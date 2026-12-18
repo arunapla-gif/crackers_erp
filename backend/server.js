@@ -1864,6 +1864,7 @@ app.get('/api/expenses', async (req, res) => {
       transfersAgg,
       payrolls,
       invoicesAgg,
+      dispatchEstimateAgg,
       packingAgg
     ] = await Promise.all([
       prisma.factoryExpense.findMany({
@@ -1896,6 +1897,13 @@ app.get('/api/expenses', async (req, res) => {
       prisma.invoice.aggregate({
         where: { date: { gte: monthStart, lt: monthEnd } },
         _sum: { grand_total: true }
+      }),
+      prisma.factoryDispatch.aggregate({
+        where: {
+          destinationType: 'TRANSPORTER',
+          date: { gte: monthStart, lt: monthEnd }
+        },
+        _sum: { estimateTotal: true }
       }),
       prisma.packingEntry.aggregate({
         where: {
@@ -1933,7 +1941,8 @@ app.get('/api/expenses', async (req, res) => {
     const transferFreight = Number(
       (Number(transfersAgg._sum.freightCharge || 0) + Number(transfersAgg._sum.unloadingCharge || 0)).toFixed(2)
     );
-    const totalSales = Number(invoicesAgg._sum.grand_total || 0);
+    const gstBilledTotal = Number(invoicesAgg._sum.grand_total || 0);
+    const totalSales = Number(dispatchEstimateAgg._sum.estimateTotal || 0);
     const casesPacked = Number(packingAgg._sum.masterCartonsSealed || 0);
 
     const totalCost = Number(
@@ -1958,6 +1967,7 @@ app.get('/api/expenses', async (req, res) => {
         casesPacked,
         overheadPerCase,
         totalSales,
+        gstBilledTotal,
         totalCost,
         netMargin
       }
@@ -2104,6 +2114,275 @@ app.delete('/api/expenses/:id', async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     const code = err.message === 'Expense record not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
+  }
+});
+
+// --- CUSTOMER PAYMENTS & ESTIMATE LEDGER ---
+app.get('/api/customer-ledger', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const allowed =
+      (await canAccessModule(req, 'reports', 'view')) ||
+      (await canAccessModule(req, 'billing', 'view')) ||
+      (await canAccessModule(req, 'customers', 'view'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const [customers, dispatches, payments] = await Promise.all([
+      prisma.customer.findMany({
+        where: { status: 'Active' },
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true, city: true, mobile: true }
+      }),
+      prisma.factoryDispatch.findMany({
+        where: { destinationType: 'TRANSPORTER', estimateTotal: { gt: 0 } },
+        orderBy: [{ date: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          challanNo: true,
+          estimateNo: true,
+          date: true,
+          customerId: true,
+          customerName: true,
+          estimateTotal: true
+        }
+      }),
+      prisma.customerPayment.findMany({
+        orderBy: [{ date: 'desc' }, { id: 'desc' }],
+        include: { customer: { select: { id: true, name: true, city: true } } },
+        take: 100
+      })
+    ]);
+
+    const estMap = new Map();
+    const paidMap = new Map();
+    const countMap = new Map();
+    const lastDispMap = new Map();
+    const lastPayMap = new Map();
+
+    for (const d of dispatches) {
+      if (!d.customerId) continue;
+      const cid = d.customerId;
+      estMap.set(cid, (estMap.get(cid) || 0) + Number(d.estimateTotal || 0));
+      countMap.set(cid, (countMap.get(cid) || 0) + 1);
+      if (!lastDispMap.has(cid)) lastDispMap.set(cid, d.date);
+    }
+
+    for (const p of payments) {
+      const cid = p.customerId;
+      paidMap.set(cid, (paidMap.get(cid) || 0) + Number(p.amount || 0));
+      if (!lastPayMap.has(cid)) lastPayMap.set(cid, p.date);
+    }
+
+    let totalReceivable = 0;
+    let totalCollected = 0;
+    const rows = customers.map((c) => {
+      const totalEstimates = Number((estMap.get(c.id) || 0).toFixed(2));
+      const totalPaid = Number((paidMap.get(c.id) || 0).toFixed(2));
+      const pendingBalance = Number((totalEstimates - totalPaid).toFixed(2));
+      totalReceivable += totalEstimates;
+      totalCollected += totalPaid;
+      return {
+        id: c.id,
+        name: c.name,
+        city: c.city,
+        mobile: c.mobile,
+        totalEstimates,
+        totalPaid,
+        pendingBalance,
+        dispatchCount: countMap.get(c.id) || 0,
+        lastDispatchDate: lastDispMap.get(c.id) || null,
+        lastPaymentDate: lastPayMap.get(c.id) || null
+      };
+    });
+
+    rows.sort((a, b) => b.pendingBalance - a.pendingBalance || a.name.localeCompare(b.name));
+
+    res.json({
+      totals: {
+        totalReceivable: Number(totalReceivable.toFixed(2)),
+        totalCollected: Number(totalCollected.toFixed(2)),
+        totalPending: Number((totalReceivable - totalCollected).toFixed(2))
+      },
+      customers: rows,
+      recentPayments: payments
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/customer-ledger/:customerId', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const allowed =
+      (await canAccessModule(req, 'reports', 'view')) ||
+      (await canAccessModule(req, 'billing', 'view')) ||
+      (await canAccessModule(req, 'customers', 'view'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const customerId = parseInt(req.params.customerId, 10);
+    const [customer, dispatches, payments] = await Promise.all([
+      prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { id: true, name: true, city: true, mobile: true }
+      }),
+      prisma.factoryDispatch.findMany({
+        where: {
+          customerId,
+          destinationType: 'TRANSPORTER',
+          estimateTotal: { gt: 0 }
+        },
+        orderBy: [{ date: 'asc' }, { id: 'asc' }]
+      }),
+      prisma.customerPayment.findMany({
+        where: { customerId },
+        orderBy: [{ date: 'asc' }, { id: 'asc' }]
+      })
+    ]);
+
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const entries = [
+      ...dispatches.map((d) => ({
+        entryType: 'ESTIMATE',
+        id: d.id,
+        refNo: d.estimateNo || `EST-${String(d.id).padStart(4, '0')}`,
+        challanNo: d.challanNo,
+        date: d.date,
+        debit: Number(d.estimateTotal || 0),
+        credit: 0,
+        mode: d.transporterName || 'Dispatch',
+        notes: `${d.totalCartons} cases${d.lrNumber ? ` • LR: ${d.lrNumber}` : ''}`
+      })),
+      ...payments.map((p) => ({
+        entryType: 'PAYMENT',
+        id: p.id,
+        refNo: p.receiptNo,
+        challanNo: null,
+        date: p.date,
+        debit: 0,
+        credit: Number(p.amount || 0),
+        mode: p.paymentMode,
+        notes: [p.referenceNo, p.notes].filter(Boolean).join(' • ')
+      }))
+    ];
+
+    entries.sort((a, b) => new Date(a.date) - new Date(b.date) || a.id - b.id);
+
+    let running = 0;
+    const timeline = entries.map((e) => {
+      running = Number((running + e.debit - e.credit).toFixed(2));
+      return { ...e, balanceAfter: running };
+    });
+
+    res.json({
+      customer,
+      currentBalance: running,
+      entries: timeline
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/customer-payments', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const allowed =
+      (await canAccessModule(req, 'billing', 'add')) ||
+      (await canAccessModule(req, 'reports', 'edit')) ||
+      (await canAccessModule(req, 'customers', 'edit'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const { date, customerId, amount, paymentMode, referenceNo, dispatchId, notes } = req.body || {};
+    const parsedCid = parseInt(customerId, 10);
+    const cleanAmount = Number(parseFloat(amount || 0).toFixed(2)) || 0;
+    if (!Number.isFinite(parsedCid)) {
+      return res.status(400).json({ error: 'Customer is required.' });
+    }
+    if (cleanAmount <= 0) {
+      return res.status(400).json({ error: 'Payment amount must be greater than 0.' });
+    }
+
+    const saved = await prisma.$transaction(async (tx) => {
+      const cust = await tx.customer.findUnique({ where: { id: parsedCid } });
+      if (!cust) throw new Error('Customer not found.');
+
+      const placeholder = `RCP-TMP-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const created = await tx.customerPayment.create({
+        data: {
+          receiptNo: placeholder,
+          date: date ? new Date(date) : new Date(),
+          customerId: parsedCid,
+          amount: cleanAmount,
+          paymentMode: String(paymentMode || 'Cash').trim() || 'Cash',
+          referenceNo: referenceNo ? String(referenceNo).trim() : null,
+          dispatchId: dispatchId ? parseInt(dispatchId, 10) : null,
+          notes: notes ? String(notes).trim() : null,
+          createdBy: String(req.user?.username || 'admin')
+        }
+      });
+      const receiptNo = `RCP-${String(created.id).padStart(4, '0')}`;
+      const finalRow = await tx.customerPayment.update({
+        where: { id: created.id },
+        data: { receiptNo },
+        include: { customer: { select: { id: true, name: true, city: true } } }
+      });
+      await writeAuditLog(tx, req, {
+        module: 'CustomerPayment',
+        action: 'CREATE',
+        recordId: finalRow.id,
+        targetDate: date,
+        summary: `Recorded ${receiptNo} from ${cust.name}: ₹${cleanAmount.toFixed(2)} (${finalRow.paymentMode})`,
+        afterData: { id: finalRow.id, receiptNo, customerId: parsedCid, amount: cleanAmount }
+      });
+      return finalRow;
+    });
+
+    res.json(saved);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/customer-payments/:id', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const allowed =
+      (await canAccessModule(req, 'billing', 'delete')) ||
+      (await canAccessModule(req, 'reports', 'edit'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const payId = parseInt(req.params.id, 10);
+    await prisma.$transaction(async (tx) => {
+      const existing = await tx.customerPayment.findUnique({
+        where: { id: payId },
+        include: { customer: { select: { name: true } } }
+      });
+      if (!existing) throw new Error('Payment receipt not found.');
+      await tx.customerPayment.delete({ where: { id: payId } });
+      await writeAuditLog(tx, req, {
+        module: 'CustomerPayment',
+        action: 'DELETE',
+        recordId: existing.id,
+        targetDate: existing.date,
+        summary: `Deleted ${existing.receiptNo} (${existing.customer?.name || 'Customer'}: ₹${Number(existing.amount || 0).toFixed(2)})`,
+        beforeData: { id: existing.id, receiptNo: existing.receiptNo, amount: Number(existing.amount || 0) }
+      });
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    const code = err.message === 'Payment receipt not found.' ? 404 : 400;
     res.status(code).json({ error: err.message });
   }
 });
