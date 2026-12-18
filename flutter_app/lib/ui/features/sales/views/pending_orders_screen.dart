@@ -12,6 +12,7 @@ import 'package:crackers_erp/ui/core/erp_status_widgets.dart';
 import 'package:crackers_erp/ui/features/factory_orders/views/factory_order_pdf.dart';
 import 'package:crackers_erp/ui/features/sales/view_models/billing_view_model.dart';
 import 'package:crackers_erp/ui/features/sales/view_models/pending_orders_view_model.dart';
+import 'package:crackers_erp/ui/features/sales/views/proforma_pdf.dart';
 
 class PendingOrdersScreen extends StatefulWidget {
   const PendingOrdersScreen({
@@ -87,6 +88,26 @@ class _PendingOrdersScreenState extends State<PendingOrdersScreen> {
     );
   }
 
+  Future<void> _printProforma(SalesOrder order) async {
+    await Printing.layoutPdf(
+      name: 'Proforma_${order.displayOrderNo}.pdf',
+      onLayout: (_) => buildProformaOrderPdf(order),
+    );
+  }
+
+  Future<void> _confirmProforma(SalesOrder order) async {
+    final ok = await showErpConfirmDialog(
+      context: context,
+      title: 'Confirm Proforma ${order.displayOrderNo}?',
+      message:
+          'Move ${order.displayCustomerName} from Proforma Orders to Confirmed Orders?',
+      confirmLabel: 'Confirm',
+    );
+    if (ok && mounted) {
+      await widget.viewModel.confirmProformaOrder(order.id);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -112,7 +133,11 @@ class _PendingOrdersScreenState extends State<PendingOrdersScreen> {
                           segments: const [
                             ButtonSegment(
                               value: 'PENDING',
-                              label: Text('PENDING'),
+                              label: Text('CONFIRMED'),
+                            ),
+                            ButtonSegment(
+                              value: 'PROFORMA',
+                              label: Text('PROFORMAS'),
                             ),
                             ButtonSegment(
                               value: 'APPROVED',
@@ -185,7 +210,7 @@ class _PendingOrdersScreenState extends State<PendingOrdersScreen> {
                                   padding: const EdgeInsets.only(bottom: 14),
                                   child: _OrderCard(
                                     order: order,
-                                    isPendingTab: vm.activeTab == 'PENDING',
+                                    activeTab: vm.activeTab,
                                     isBusy: vm.isBusyAction,
                                     onApproveLead: () => _approveLead(order),
                                     onVerifyLeadInMaster: () {
@@ -201,9 +226,13 @@ class _PendingOrdersScreenState extends State<PendingOrdersScreen> {
                                     },
                                     onApproveAndCreatePerforma: () =>
                                         _approveAndCreatePerforma(order),
+                                    onConfirmProforma: () =>
+                                        _confirmProforma(order),
                                     onReject: () => _rejectOrder(order),
                                     onPrintFactory: () =>
                                         _printFactorySlip(order),
+                                    onPrintProforma: () =>
+                                        _printProforma(order),
                                   ),
                                 ),
                               ),
@@ -223,23 +252,27 @@ class _PendingOrdersScreenState extends State<PendingOrdersScreen> {
 class _OrderCard extends StatelessWidget {
   const _OrderCard({
     required this.order,
-    required this.isPendingTab,
+    required this.activeTab,
     required this.isBusy,
     required this.onApproveLead,
     required this.onVerifyLeadInMaster,
     required this.onApproveAndCreatePerforma,
+    required this.onConfirmProforma,
     required this.onReject,
     required this.onPrintFactory,
+    required this.onPrintProforma,
   });
 
   final SalesOrder order;
-  final bool isPendingTab;
+  final String activeTab;
   final bool isBusy;
   final VoidCallback onApproveLead;
   final VoidCallback onVerifyLeadInMaster;
   final VoidCallback onApproveAndCreatePerforma;
+  final VoidCallback onConfirmProforma;
   final VoidCallback onReject;
   final VoidCallback onPrintFactory;
+  final VoidCallback onPrintProforma;
 
   @override
   Widget build(BuildContext context) {
@@ -265,15 +298,26 @@ class _OrderCard extends StatelessWidget {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           ErpBadge(
-                            label: isPendingTab
-                                ? 'PENDING APPROVAL'
+                            label: activeTab == 'PENDING'
+                                ? 'CONFIRMED ORDER'
+                                : activeTab == 'PROFORMA'
+                                ? 'PROFORMA (CUSTOMER REVIEW)'
                                 : 'APPROVED',
-                            backgroundColor: isPendingTab
+                            backgroundColor: activeTab == 'PENDING'
+                                ? ErpTheme.salesBlueSoft
+                                : activeTab == 'PROFORMA'
                                 ? ErpTheme.productionAmberSoft
                                 : ErpTheme.ordersEmeraldSoft,
-                            foregroundColor: isPendingTab
+                            foregroundColor: activeTab == 'PENDING'
+                                ? ErpTheme.salesBlueDark
+                                : activeTab == 'PROFORMA'
                                 ? ErpTheme.productionAmber
                                 : ErpTheme.ordersEmerald,
+                          ),
+                          ErpBadge(
+                            label: order.displayOrderNo,
+                            backgroundColor: ErpTheme.slate200,
+                            foregroundColor: ErpTheme.slate800,
                           ),
                           if (order.isNewLead)
                             const ErpBadge(
@@ -316,7 +360,7 @@ class _OrderCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      formatInr(order.subtotal),
+                      formatInr(order.effectiveTotal),
                       style: const TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w900,
@@ -432,22 +476,35 @@ class _OrderCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             color: ErpTheme.slate50,
-            child: isPendingTab
+            child: activeTab == 'PENDING'
                 ? Wrap(
                     alignment: WrapAlignment.spaceBetween,
                     runSpacing: 8,
                     spacing: 12,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      TextButton(
-                        onPressed: isBusy ? null : onReject,
-                        style: TextButton.styleFrom(
-                          foregroundColor: ErpTheme.dangerRose,
-                        ),
-                        child: const Text(
-                          'REJECT ORDER',
-                          style: TextStyle(fontWeight: FontWeight.w900),
-                        ),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          TextButton(
+                            onPressed: isBusy ? null : onReject,
+                            style: TextButton.styleFrom(
+                              foregroundColor: ErpTheme.dangerRose,
+                            ),
+                            child: const Text(
+                              'REJECT ORDER',
+                              style: TextStyle(fontWeight: FontWeight.w900),
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: onPrintProforma,
+                            icon: const Icon(
+                              Icons.picture_as_pdf_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('Proforma PDF'),
+                          ),
+                        ],
                       ),
                       if (order.isNewLead)
                         FilledButton.icon(
@@ -468,16 +525,71 @@ class _OrderCard extends StatelessWidget {
                         ),
                     ],
                   )
-                : Align(
-                    alignment: Alignment.centerRight,
-                    child: FilledButton.icon(
-                      onPressed: onPrintFactory,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: ErpTheme.ordersEmerald,
+                : activeTab == 'PROFORMA'
+                ? Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    runSpacing: 8,
+                    spacing: 12,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          TextButton(
+                            onPressed: isBusy ? null : onReject,
+                            style: TextButton.styleFrom(
+                              foregroundColor: ErpTheme.dangerRose,
+                            ),
+                            child: const Text(
+                              'REJECT',
+                              style: TextStyle(fontWeight: FontWeight.w900),
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: onPrintProforma,
+                            icon: const Icon(
+                              Icons.picture_as_pdf_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('Proforma PDF'),
+                          ),
+                        ],
                       ),
-                      icon: const Icon(Icons.print_rounded, size: 18),
-                      label: const Text('Print Factory Order'),
-                    ),
+                      FilledButton.icon(
+                        onPressed: isBusy ? null : onConfirmProforma,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: ErpTheme.ordersEmerald,
+                        ),
+                        icon: const Icon(
+                          Icons.check_circle_outline_rounded,
+                          size: 18,
+                        ),
+                        label: const Text('Confirm to Admin'),
+                      ),
+                    ],
+                  )
+                : Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: onPrintProforma,
+                        icon: const Icon(
+                          Icons.picture_as_pdf_outlined,
+                          size: 18,
+                        ),
+                        label: const Text('Proforma PDF'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: onPrintFactory,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: ErpTheme.ordersEmerald,
+                        ),
+                        icon: const Icon(Icons.print_rounded, size: 18),
+                        label: const Text('Print Factory Order'),
+                      ),
+                    ],
                   ),
           ),
         ],

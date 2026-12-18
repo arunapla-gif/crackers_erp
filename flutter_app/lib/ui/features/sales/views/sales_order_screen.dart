@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:printing/printing.dart';
 
 import 'package:crackers_erp/core/theme/erp_theme.dart';
 import 'package:crackers_erp/core/utils/inr_formatter.dart';
 import 'package:crackers_erp/domain/models/customer.dart';
 import 'package:crackers_erp/domain/models/product.dart';
+import 'package:crackers_erp/domain/models/sales_order.dart';
 import 'package:crackers_erp/ui/core/adaptive_shell.dart';
 import 'package:crackers_erp/ui/core/erp_crud_widgets.dart';
 import 'package:crackers_erp/ui/core/erp_status_widgets.dart';
 import 'package:crackers_erp/ui/core/searchable_picker.dart';
 import 'package:crackers_erp/ui/features/auth/view_models/auth_view_model.dart';
 import 'package:crackers_erp/ui/features/sales/view_models/sales_order_view_model.dart';
+import 'package:crackers_erp/ui/features/sales/views/proforma_pdf.dart';
 
 class SalesOrderScreen extends StatefulWidget {
   const SalesOrderScreen({
@@ -33,6 +36,9 @@ class _SalesOrderScreenState extends State<SalesOrderScreen> {
   final TextEditingController _cityCtrl = TextEditingController();
   final TextEditingController _idCtrl = TextEditingController();
   final TextEditingController _pinCtrl = TextEditingController();
+  final TextEditingController _discCtrl = TextEditingController();
+  final TextEditingController _packCtrl = TextEditingController();
+  final TextEditingController _notesCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -55,6 +61,9 @@ class _SalesOrderScreenState extends State<SalesOrderScreen> {
     _cityCtrl.dispose();
     _idCtrl.dispose();
     _pinCtrl.dispose();
+    _discCtrl.dispose();
+    _packCtrl.dispose();
+    _notesCtrl.dispose();
     super.dispose();
   }
 
@@ -75,6 +84,45 @@ class _SalesOrderScreenState extends State<SalesOrderScreen> {
     _syncCtrl(_cityCtrl, l.city);
     _syncCtrl(_idCtrl, l.idNumber);
     _syncCtrl(_pinCtrl, l.pincode);
+    _syncCtrl(_notesCtrl, widget.viewModel.notes);
+    final discParsed = double.tryParse(_discCtrl.text.trim()) ?? 0;
+    if ((discParsed - widget.viewModel.discountPct).abs() > 0.001) {
+      _syncCtrl(
+        _discCtrl,
+        widget.viewModel.discountPct == 0
+            ? ''
+            : widget.viewModel.discountPct.toStringAsFixed(1),
+      );
+    }
+    final packParsed = double.tryParse(_packCtrl.text.trim()) ?? 0;
+    if ((packParsed - widget.viewModel.packingCharge).abs() > 0.001) {
+      _syncCtrl(
+        _packCtrl,
+        widget.viewModel.packingCharge == 0
+            ? ''
+            : widget.viewModel.packingCharge.toStringAsFixed(0),
+      );
+    }
+  }
+
+  Future<void> _printProformaPdf(SalesOrder order) async {
+    await Printing.layoutPdf(
+      name: 'Proforma_${order.displayOrderNo}.pdf',
+      onLayout: (_) => buildProformaOrderPdf(order),
+    );
+  }
+
+  Future<void> _confirmProforma(SalesOrder order) async {
+    final ok = await showErpConfirmDialog(
+      context: context,
+      title: 'Confirm ${order.displayOrderNo}?',
+      message:
+          'Send ${order.displayCustomerName} (${order.totalCases} cases, ${formatInr(order.effectiveTotal)}) to Admin Confirmed Orders?',
+      confirmLabel: 'Confirm Order',
+    );
+    if (ok && mounted) {
+      await widget.viewModel.confirmProforma(order.id);
+    }
   }
 
   @override
@@ -133,11 +181,11 @@ class _SalesOrderScreenState extends State<SalesOrderScreen> {
     if (vm.isLoadingHistory) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (vm.recentOrders.isEmpty) {
+    if (vm.myOrders.isEmpty) {
       return const ErpEmptyState(
         icon: Icons.receipt_long_outlined,
-        title: 'No Recent Orders',
-        subtitle: 'Submitted orders will appear here with approval status.',
+        title: 'No Proformas or Orders Yet',
+        subtitle: 'Saved Proformas and Confirmed Orders will appear here.',
       );
     }
     return RefreshIndicator(
@@ -158,8 +206,22 @@ class _SalesOrderScreenState extends State<SalesOrderScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (vm.errorMessage != null) ...[
+                      ErpErrorBanner(
+                        message: vm.errorMessage!,
+                        onDismiss: vm.clearMessages,
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    if (vm.successMessage != null) ...[
+                      ErpSuccessBanner(
+                        message: vm.successMessage!,
+                        onDismiss: vm.clearMessages,
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     const Text(
-                      'RECENT ORDERS',
+                      'MY PROFORMAS & ORDERS',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w900,
@@ -168,65 +230,114 @@ class _SalesOrderScreenState extends State<SalesOrderScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    for (final o in vm.recentOrders) ...[
+                    for (final o in vm.myOrders) ...[
                       Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
                           color: ErpTheme.slate50,
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(color: ErpTheme.slate200),
                         ),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    o.customerName,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 14,
-                                      color: ErpTheme.slate900,
-                                    ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${o.displayOrderNo}  •  ${o.displayCustomerName}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 14,
+                                          color: ErpTheme.slate900,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '${DateFormat('dd MMM yyyy').format(o.updatedAt)}  •  ${o.totalCases} cases (${o.items.length} items)',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: ErpTheme.slate500,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    DateFormat('dd MMM yyyy').format(o.date),
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: ErpTheme.slate500,
-                                      fontWeight: FontWeight.w600,
+                                ),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      formatInr(o.effectiveTotal),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 15,
+                                        color: ErpTheme.slate900,
+                                      ),
                                     ),
+                                    const SizedBox(height: 3),
+                                    ErpBadge(
+                                      label: o.status == 'PENDING'
+                                          ? 'CONFIRMED'
+                                          : o.status,
+                                      backgroundColor: o.status == 'APPROVED'
+                                          ? ErpTheme.ordersEmeraldSoft
+                                          : o.status == 'REJECTED'
+                                          ? ErpTheme.dangerRoseSoft
+                                          : o.status == 'PENDING'
+                                          ? ErpTheme.salesBlueSoft
+                                          : ErpTheme.productionAmberSoft,
+                                      foregroundColor: o.status == 'APPROVED'
+                                          ? ErpTheme.ordersEmerald
+                                          : o.status == 'REJECTED'
+                                          ? ErpTheme.dangerRose
+                                          : o.status == 'PENDING'
+                                          ? ErpTheme.salesBlueDark
+                                          : ErpTheme.productionAmber,
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: () => _printProformaPdf(o),
+                                  icon: const Icon(
+                                    Icons.picture_as_pdf_outlined,
+                                    size: 16,
+                                  ),
+                                  label: const Text('Proforma PDF'),
+                                ),
+                                if (o.isProforma) ...[
+                                  OutlinedButton.icon(
+                                    onPressed: () => vm.loadOrderForEdit(o),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Edit'),
+                                  ),
+                                  FilledButton.icon(
+                                    onPressed: vm.isSubmitting
+                                        ? null
+                                        : () => _confirmProforma(o),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: ErpTheme.ordersEmerald,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.check_circle_outline_rounded,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Confirm Order'),
                                   ),
                                 ],
-                              ),
-                            ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  formatInr(o.subtotal),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 15,
-                                    color: ErpTheme.slate900,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                ErpBadge(
-                                  label: o.status,
-                                  backgroundColor: o.status == 'APPROVED'
-                                      ? ErpTheme.ordersEmeraldSoft
-                                      : o.status == 'REJECTED'
-                                      ? ErpTheme.dangerRoseSoft
-                                      : ErpTheme.productionAmberSoft,
-                                  foregroundColor: o.status == 'APPROVED'
-                                      ? ErpTheme.ordersEmerald
-                                      : o.status == 'REJECTED'
-                                      ? ErpTheme.dangerRose
-                                      : ErpTheme.productionAmber,
-                                ),
                               ],
                             ),
                           ],
@@ -271,6 +382,50 @@ class _SalesOrderScreenState extends State<SalesOrderScreen> {
                   ErpSuccessBanner(
                     message: vm.successMessage!,
                     onDismiss: vm.clearMessages,
+                  ),
+                  if (vm.lastSavedOrder != null) ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed: () => _printProformaPdf(vm.lastSavedOrder!),
+                        icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                        label: Text(
+                          'Print / Share ${vm.lastSavedOrder!.displayOrderNo} Proforma PDF',
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                ],
+                if (vm.isEditing) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ErpTheme.productionAmberSoft,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: ErpTheme.productionAmber),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Editing Proforma ${vm.editingOrderNo ?? ''}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: ErpTheme.slate900,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: vm.cancelEdit,
+                          child: const Text('Cancel Edit'),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -441,6 +596,75 @@ class _SalesOrderScreenState extends State<SalesOrderScreen> {
                     ],
                   ),
                 ),
+                const SizedBox(height: 16),
+                // Discount, Packing & Notes
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: ErpTheme.slate200),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'DISCOUNT, PACKING & NOTES (OPTIONAL)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.8,
+                          color: ErpTheme.slate700,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _discCtrl,
+                              keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              onChanged: (v) => vm.setDiscountPct(
+                                double.tryParse(v.trim()) ?? 0,
+                              ),
+                              decoration: const InputDecoration(
+                                labelText: 'Discount %',
+                                hintText: '0',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: _packCtrl,
+                              keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              onChanged: (v) => vm.setPackingCharge(
+                                double.tryParse(v.trim()) ?? 0,
+                              ),
+                              decoration: const InputDecoration(
+                                labelText: 'Packing Charge (₹)',
+                                hintText: '0',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _notesCtrl,
+                        onChanged: vm.setNotes,
+                        decoration: const InputDecoration(
+                          labelText: 'Notes / Payment Terms',
+                          hintText: 'e.g. Advance 30%, balance before dispatch',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -597,9 +821,11 @@ class _SalesOrderScreenState extends State<SalesOrderScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text(
-                        'ORDER SUBTOTAL',
-                        style: TextStyle(
+                      Text(
+                        vm.discountAmt > 0 || vm.packingCharge > 0
+                            ? 'NET TOTAL (${items.length} ITEMS)'
+                            : 'ORDER SUBTOTAL (${items.length} ITEMS)',
+                        style: const TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1,
@@ -607,7 +833,7 @@ class _SalesOrderScreenState extends State<SalesOrderScreen> {
                         ),
                       ),
                       Text(
-                        formatInr(vm.subtotal),
+                        formatInr(vm.netTotal),
                         style: const TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.w900,
@@ -617,23 +843,41 @@ class _SalesOrderScreenState extends State<SalesOrderScreen> {
                     ],
                   ),
                 ),
+                OutlinedButton(
+                  onPressed: vm.isSubmitting || items.isEmpty
+                      ? null
+                      : () => vm.submitOrder(status: 'PROFORMA'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white70),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
+                    ),
+                  ),
+                  child: Text(
+                    vm.isSubmitting ? 'SAVING...' : 'SAVE PROFORMA',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 FilledButton(
                   onPressed: vm.isSubmitting || items.isEmpty
                       ? null
-                      : vm.submitOrder,
+                      : () => vm.submitOrder(status: 'PENDING'),
                   style: FilledButton.styleFrom(
                     backgroundColor: Colors.white,
                     foregroundColor: ErpTheme.salesBlueDark,
                     disabledBackgroundColor: Colors.white24,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
+                      horizontal: 16,
                       vertical: 14,
                     ),
                   ),
                   child: Text(
                     vm.isSubmitting
                         ? 'SUBMITTING...'
-                        : 'SUBMIT ORDER (${items.length} ITEMS)',
+                        : 'CONFIRM ORDER',
                     style: const TextStyle(fontWeight: FontWeight.w900),
                   ),
                 ),

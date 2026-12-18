@@ -72,11 +72,14 @@ abstract class ApiClient {
 
   // Sales Orders
   Future<Map<String, dynamic>> getRepDashboard();
+  Future<List<dynamic>> getProformaSalesOrders();
+  Future<List<dynamic>> getMySalesOrders({String? status});
   Future<List<dynamic>> getPendingSalesOrders();
   Future<List<dynamic>> getApprovedSalesOrders({bool factoryView = false});
   Future<List<dynamic>> getApprovedFactoryOrders();
   Future<Map<String, dynamic>> getSalesOrderFactoryView(int id);
   Future<Map<String, dynamic>> createSalesOrder(Map<String, dynamic> payload);
+  Future<Map<String, dynamic>> confirmSalesOrder(int id);
   Future<Map<String, dynamic>> approveSalesOrderCustomer(int id);
   Future<Map<String, dynamic>> linkCustomerToOrder(int orderId, int customerId);
   Future<Map<String, dynamic>> updateSalesOrderStatus(int id, String status);
@@ -640,6 +643,24 @@ class HttpApiClient implements ApiClient {
   }
 
   @override
+  Future<List<dynamic>> getProformaSalesOrders() async {
+    final res = await _send(method: 'GET', path: '/sales-orders/proforma');
+    return _asList(res);
+  }
+
+  @override
+  Future<List<dynamic>> getMySalesOrders({String? status}) async {
+    final res = await _send(
+      method: 'GET',
+      path: '/sales-orders/my',
+      queryParameters: (status != null && status.isNotEmpty)
+          ? {'status': status}
+          : null,
+    );
+    return _asList(res);
+  }
+
+  @override
   Future<List<dynamic>> getPendingSalesOrders() async {
     final res = await _send(method: 'GET', path: '/sales-orders/pending');
     return _asList(res);
@@ -676,6 +697,15 @@ class HttpApiClient implements ApiClient {
       method: 'POST',
       path: '/sales-orders',
       body: payload,
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> confirmSalesOrder(int id) async {
+    final res = await _send(
+      method: 'POST',
+      path: '/sales-orders/$id/confirm',
     );
     return _asMap(res);
   }

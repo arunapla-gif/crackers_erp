@@ -93,6 +93,7 @@ class SalesOrderItem {
 class SalesOrder {
   const SalesOrder({
     required this.id,
+    this.orderNo,
     required this.repId,
     this.repUsername,
     this.customerId,
@@ -100,24 +101,41 @@ class SalesOrder {
     this.newCustomerData,
     required this.status,
     required this.subtotal,
+    this.discountPct = 0,
+    this.discountAmt = 0,
+    this.packingCharge = 0,
+    this.netTotal = 0,
+    this.notes,
     required this.items,
     required this.createdAt,
     required this.updatedAt,
   });
 
   final int id;
+  final String? orderNo;
   final int repId;
   final String? repUsername;
   final int? customerId;
   final Customer? customer;
   final SalesOrderLeadCustomer? newCustomerData;
-  final String status; // 'PENDING' | 'APPROVED' | 'REJECTED'
+  final String status; // 'PROFORMA' | 'PENDING' | 'APPROVED' | 'REJECTED'
   final double subtotal;
+  final double discountPct;
+  final double discountAmt;
+  final double packingCharge;
+  final double netTotal;
+  final String? notes;
   final List<SalesOrderItem> items;
   final DateTime createdAt;
   final DateTime updatedAt;
 
   bool get isNewLead => customerId == null && newCustomerData != null;
+  bool get isProforma => status.toUpperCase() == 'PROFORMA';
+  String get displayOrderNo => (orderNo != null && orderNo!.trim().isNotEmpty)
+      ? orderNo!.trim()
+      : 'SO-${id.toString().padLeft(4, '0')}';
+  double get effectiveTotal => netTotal > 0 ? netTotal : subtotal;
+  int get totalCases => items.fold(0, (s, i) => s + i.qty);
 
   String get displayCustomerName {
     if (customer != null && customer!.name.isNotEmpty) return customer!.name;
@@ -154,6 +172,7 @@ class SalesOrder {
 
     return SalesOrder(
       id: parseInt(json['id']),
+      orderNo: parseOptionalString(json['orderNo']),
       repId: parseInt(json['repId']),
       repUsername: repRaw is Map<String, dynamic>
           ? parseOptionalString(repRaw['username'])
@@ -165,6 +184,11 @@ class SalesOrder {
       newCustomerData: lead,
       status: (json['status'] ?? 'PENDING').toString(),
       subtotal: parseDouble(json['subtotal']),
+      discountPct: parseDouble(json['discountPct']),
+      discountAmt: parseDouble(json['discountAmt']),
+      packingCharge: parseDouble(json['packingCharge']),
+      netTotal: parseDouble(json['netTotal']),
+      notes: parseOptionalString(json['notes']),
       items: items,
       createdAt: parseDateTime(json['createdAt']),
       updatedAt: parseDateTime(json['updatedAt']),
@@ -175,6 +199,7 @@ class SalesOrder {
 class RepRecentOrder {
   const RepRecentOrder({
     required this.id,
+    this.orderNo,
     required this.customerName,
     required this.status,
     required this.subtotal,
@@ -182,14 +207,20 @@ class RepRecentOrder {
   });
 
   final int id;
+  final String? orderNo;
   final String customerName;
   final String status;
   final double subtotal;
   final DateTime date;
 
+  String get displayOrderNo => (orderNo != null && orderNo!.trim().isNotEmpty)
+      ? orderNo!.trim()
+      : 'SO-${id.toString().padLeft(4, '0')}';
+
   factory RepRecentOrder.fromJson(Map<String, dynamic> json) {
     return RepRecentOrder(
       id: parseInt(json['id']),
+      orderNo: parseOptionalString(json['orderNo']),
       customerName: (json['customerName'] ?? 'New Customer').toString(),
       status: (json['status'] ?? 'PENDING').toString(),
       subtotal: parseDouble(json['subtotal']),

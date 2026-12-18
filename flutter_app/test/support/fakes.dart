@@ -1062,6 +1062,21 @@ class FakeApiClient implements ApiClient {
   };
 
   @override
+  Future<List<dynamic>> getProformaSalesOrders() async => pendingOrdersData
+      .where((o) => (o['status'] ?? '').toString() == 'PROFORMA')
+      .toList();
+
+  @override
+  Future<List<dynamic>> getMySalesOrders({String? status}) async {
+    if (status == null || status.isEmpty || status == 'ALL') {
+      return [...pendingOrdersData, ...approvedOrdersData];
+    }
+    return [...pendingOrdersData, ...approvedOrdersData]
+        .where((o) => (o['status'] ?? '').toString() == status)
+        .toList();
+  }
+
+  @override
   Future<List<dynamic>> getPendingSalesOrders() async => pendingOrdersData;
 
   @override
@@ -1083,14 +1098,28 @@ class FakeApiClient implements ApiClient {
     lastSavedSalesOrderPayload = Map<String, dynamic>.from(payload);
     final created = {
       'id': pendingOrdersData.length + 200,
+      'orderNo': 'SO-${(pendingOrdersData.length + 200).toString().padLeft(4, '0')}',
       'repId': 2,
-      'status': 'PENDING',
+      'status': payload['status'] ?? 'PENDING',
       'createdAt': DateTime.now().toIso8601String(),
       'updatedAt': DateTime.now().toIso8601String(),
       ...payload,
     };
     pendingOrdersData.insert(0, created);
     return created;
+  }
+
+  @override
+  Future<Map<String, dynamic>> confirmSalesOrder(int id) async {
+    final idx = pendingOrdersData.indexWhere((o) => o['id'] == id);
+    if (idx >= 0) {
+      pendingOrdersData[idx] = {
+        ...pendingOrdersData[idx],
+        'status': 'PENDING',
+      };
+      return pendingOrdersData[idx];
+    }
+    return {'id': id, 'status': 'PENDING'};
   }
 
   @override

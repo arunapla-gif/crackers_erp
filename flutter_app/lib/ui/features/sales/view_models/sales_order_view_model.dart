@@ -22,9 +22,16 @@ class SalesOrderViewModel extends ChangeNotifier {
 
   List<Product> _epProducts = const [];
   List<Customer> _customers = const [];
-  List<RepRecentOrder> _recentOrders = const [];
+  List<SalesOrder> _myOrders = const [];
   Map<int, double> _customRates = const {};
   final Map<int, int> _cart = <int, int>{}; // productId -> Cases
+
+  int? _editingOrderId;
+  String? _editingOrderNo;
+  double _discountPct = 0.0;
+  double _packingCharge = 0.0;
+  String _notes = '';
+  SalesOrder? _lastSavedOrder;
 
   bool _isLoading = false;
   bool _isLoadingHistory = false;
@@ -40,8 +47,15 @@ class SalesOrderViewModel extends ChangeNotifier {
 
   List<Product> get epProducts => List.unmodifiable(_epProducts);
   List<Customer> get customers => List.unmodifiable(_customers);
-  List<RepRecentOrder> get recentOrders => List.unmodifiable(_recentOrders);
+  List<SalesOrder> get myOrders => List.unmodifiable(_myOrders);
   Map<int, int> get cart => Map.unmodifiable(_cart);
+  int? get editingOrderId => _editingOrderId;
+  String? get editingOrderNo => _editingOrderNo;
+  bool get isEditing => _editingOrderId != null;
+  double get discountPct => _discountPct;
+  double get packingCharge => _packingCharge;
+  String get notes => _notes;
+  SalesOrder? get lastSavedOrder => _lastSavedOrder;
   bool get isLoading => _isLoading;
   bool get isLoadingHistory => _isLoadingHistory;
   bool get isVerifyingGstin => _isVerifyingGstin;
@@ -121,6 +135,11 @@ class SalesOrderViewModel extends ChangeNotifier {
   }
 
   double get subtotal => cartItems.fold(0.0, (sum, item) => sum + item.total);
+  double get discountAmt =>
+      double.parse((subtotal * (_discountPct / 100.0)).toStringAsFixed(2));
+  double get netTotal => double.parse(
+    (subtotal - discountAmt + _packingCharge).clamp(0.0, double.infinity).toStringAsFixed(2),
+  );
 
   Future<void> initialize({UserAccount? user}) async {
     if (_isLoading) return;
@@ -173,14 +192,77 @@ class SalesOrderViewModel extends ChangeNotifier {
     _isLoadingHistory = true;
     notifyListeners();
     try {
-      final stats = await _orderRepo.fetchRepDashboard();
-      _recentOrders = stats.recentOrders;
+      _myOrders = await _orderRepo.fetchMyOrders();
     } catch (e) {
       _errorMessage = 'Failed to load order history: $e';
     } finally {
       _isLoadingHistory = false;
       notifyListeners();
     }
+  }
+
+  void setDiscountPct(double value) {
+    _discountPct = value.clamp(0.0, 100.0);
+    notifyListeners();
+  }
+
+  void setPackingCharge(double value) {
+    _packingCharge = value < 0 ? 0.0 : value;
+    notifyListeners();
+  }
+
+  void setNotes(String value) {
+    _notes = value;
+  }
+
+  Future<void> loadOrderForEdit(SalesOrder order) async {
+    _editingOrderId = order.id;
+    _editingOrderNo = order.displayOrderNo;
+    _discountPct = order.discountPct;
+    _packingCharge = order.packingCharge;
+    _notes = order.notes ?? '';
+    _cart.clear();
+    for (final item in order.items) {
+      if (item.productId != null && item.qty > 0) {
+        _cart[item.productId!] = item.qty;
+      }
+    }
+    if (order.customerId != null) {
+      _isNewCustomer = false;
+      Customer? match;
+      for (final c in _customers) {
+        if (c.id == order.customerId) {
+          match = c;
+          break;
+        }
+      }
+      await selectCustomer(match ?? order.customer);
+    } else if (order.newCustomerData != null) {
+      _isNewCustomer = true;
+      _newCustomerType = order.newCustomerData!.type;
+      _lead = order.newCustomerData!;
+    }
+    _activeTab = 'NEW_ORDER';
+    _errorMessage = null;
+    _successMessage = 'Editing Proforma ${order.displayOrderNo}.';
+    notifyListeners();
+  }
+
+  void cancelEdit() {
+    _editingOrderId = null;
+    _editingOrderNo = null;
+    _cart.clear();
+    _selectedCustomerId = null;
+    _customRates = const {};
+    _isNewCustomer = false;
+    _newCustomerType = 'UNREGISTERED';
+    _lead = const SalesOrderLeadCustomer(name: '');
+    _discountPct = 0.0;
+    _packingCharge = 0.0;
+    _notes = '';
+    _errorMessage = null;
+    _successMessage = null;
+    notifyListeners();
   }
 
   Future<void> selectCustomer(Customer? customer) async {
@@ -316,7 +398,7 @@ class SalesOrderViewModel extends ChangeNotifier {
     return null;
   }
 
-  Future<bool> submitOrder() async {
+  Future<bool> submitOrder({String status = 'PENDING'}) async {
     final validationError = _validateOrder();
     if (validationError != null) {
       _errorMessage = validationError;
@@ -330,22 +412,57 @@ class SalesOrderViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await _orderRepo.createSalesOrder(
+      final saved = await _orderRepo.createSalesOrder(
+        id: _editingOrderId,
         customerId: _isNewCustomer ? null : _selectedCustomerId,
         newCustomerData: _isNewCustomer ? _lead : null,
+        status: status,
         subtotal: double.parse(subtotal.toStringAsFixed(2)),
+        discountPct: double.parse(_discountPct.toStringAsFixed(2)),
+        discountAmt: discountAmt,
+        packingCharge: double.parse(_packingCharge.toStringAsFixed(2)),
+        netTotal: netTotal,
+        notes: _notes,
         items: cartItems,
       );
+      _lastSavedOrder = saved;
+      _editingOrderId = null;
+      _editingOrderNo = null;
       _cart.clear();
       _selectedCustomerId = null;
       _customRates = const {};
       _isNewCustomer = false;
       _newCustomerType = 'UNREGISTERED';
       _lead = const SalesOrderLeadCustomer(name: '');
-      _successMessage = 'Order submitted successfully for approval!';
+      _discountPct = 0.0;
+      _packingCharge = 0.0;
+      _notes = '';
+      _successMessage = status == 'PROFORMA'
+          ? 'Proforma ${saved.displayOrderNo} saved! Print/share PDF or confirm later.'
+          : 'Order ${saved.displayOrderNo} confirmed & sent to Admin!';
       return true;
     } catch (e) {
       _errorMessage = 'Error submitting order: $e';
+      return false;
+    } finally {
+      _isSubmitting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> confirmProforma(int orderId) async {
+    _isSubmitting = true;
+    _errorMessage = null;
+    _successMessage = null;
+    notifyListeners();
+    try {
+      final confirmed = await _orderRepo.confirmProformaOrder(orderId);
+      _successMessage =
+          'Proforma ${confirmed.displayOrderNo} confirmed & sent to Admin!';
+      await loadHistory();
+      return true;
+    } catch (e) {
+      _errorMessage = 'Error confirming Proforma: $e';
       return false;
     } finally {
       _isSubmitting = false;
@@ -362,9 +479,15 @@ class SalesOrderViewModel extends ChangeNotifier {
   void reset() {
     _epProducts = const [];
     _customers = const [];
-    _recentOrders = const [];
+    _myOrders = const [];
     _customRates = const {};
     _cart.clear();
+    _editingOrderId = null;
+    _editingOrderNo = null;
+    _discountPct = 0.0;
+    _packingCharge = 0.0;
+    _notes = '';
+    _lastSavedOrder = null;
     _isNewCustomer = false;
     _selectedCustomerId = null;
     _lead = const SalesOrderLeadCustomer(name: '');

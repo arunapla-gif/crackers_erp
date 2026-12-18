@@ -10,7 +10,7 @@ class PendingOrdersViewModel extends ChangeNotifier {
 
   final SalesOrderRepository _orderRepo;
 
-  String _activeTab = 'PENDING'; // 'PENDING' | 'APPROVED'
+  String _activeTab = 'PENDING'; // 'PENDING' | 'PROFORMA' | 'APPROVED'
   List<SalesOrder> _orders = const [];
   bool _isLoading = false;
   bool _isBusyAction = false;
@@ -37,6 +37,8 @@ class PendingOrdersViewModel extends ChangeNotifier {
     try {
       _orders = _activeTab == 'PENDING'
           ? await _orderRepo.fetchPendingOrders()
+          : _activeTab == 'PROFORMA'
+          ? await _orderRepo.fetchProformaOrders()
           : await _orderRepo.fetchApprovedOrders();
     } catch (e) {
       _errorMessage = 'Failed to load orders: $e';
@@ -79,6 +81,24 @@ class PendingOrdersViewModel extends ChangeNotifier {
       return true;
     } catch (e) {
       _errorMessage = 'Error approving order: $e';
+      return false;
+    } finally {
+      _isBusyAction = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> confirmProformaOrder(int orderId) async {
+    _isBusyAction = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      await _orderRepo.confirmProformaOrder(orderId);
+      _successMessage = 'Proforma #$orderId confirmed to Confirmed Orders.';
+      await fetchOrders();
+      return true;
+    } catch (e) {
+      _errorMessage = 'Error confirming proforma: $e';
       return false;
     } finally {
       _isBusyAction = false;

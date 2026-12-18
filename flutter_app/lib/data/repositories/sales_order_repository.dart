@@ -12,6 +12,22 @@ class SalesOrderRepository {
     return RepDashboardStats.fromJson(raw);
   }
 
+  Future<List<SalesOrder>> fetchProformaOrders() async {
+    final raw = await _apiClient.getProformaSalesOrders();
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(SalesOrder.fromJson)
+        .toList();
+  }
+
+  Future<List<SalesOrder>> fetchMyOrders({String? status}) async {
+    final raw = await _apiClient.getMySalesOrders(status: status);
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(SalesOrder.fromJson)
+        .toList();
+  }
+
   Future<List<SalesOrder>> fetchPendingOrders() async {
     final raw = await _apiClient.getPendingSalesOrders();
     return raw
@@ -34,18 +50,37 @@ class SalesOrderRepository {
   }
 
   Future<SalesOrder> createSalesOrder({
+    int? id,
     int? customerId,
     SalesOrderLeadCustomer? newCustomerData,
+    String status = 'PENDING',
     required double subtotal,
+    double discountPct = 0,
+    double discountAmt = 0,
+    double packingCharge = 0,
+    double? netTotal,
+    String? notes,
     required List<SalesOrderItem> items,
   }) async {
     final payload = <String, dynamic>{
+      'id': ?id,
       'customerId': customerId,
       'newCustomerData': newCustomerData?.toJson(),
+      'status': status,
       'subtotal': subtotal,
+      'discountPct': discountPct,
+      'discountAmt': discountAmt,
+      'packingCharge': packingCharge,
+      'netTotal': netTotal ?? (subtotal - discountAmt + packingCharge),
+      if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
       'items': items.map((i) => i.toPayload()).toList(),
     };
     final raw = await _apiClient.createSalesOrder(payload);
+    return SalesOrder.fromJson(raw);
+  }
+
+  Future<SalesOrder> confirmProformaOrder(int id) async {
+    final raw = await _apiClient.confirmSalesOrder(id);
     return SalesOrder.fromJson(raw);
   }
 

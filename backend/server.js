@@ -4196,11 +4196,11 @@ app.get('/api/rep/dashboard', async (req, res) => {
       // 1. Total Approved Sales
       prisma.salesOrder.findMany({
         where: { repId, status: 'APPROVED' },
-        select: { subtotal: true }
+        select: { subtotal: true, netTotal: true }
       }),
       // 2. Pending Orders Count
       prisma.salesOrder.count({
-        where: { repId, status: 'PENDING' }
+        where: { repId, status: { in: ['PENDING', 'PROFORMA'] } }
       }),
       // 3. Total Assigned Customers
       prisma.customer.count({
@@ -4210,22 +4210,30 @@ app.get('/api/rep/dashboard', async (req, res) => {
       prisma.salesOrder.findMany({
         where: { repId },
         orderBy: { createdAt: 'desc' },
-        take: 5,
+        take: 10,
         include: {
           customer: { select: { name: true } }
         }
       })
     ]);
 
-    const totalSales = approvedOrders.reduce((sum, order) => sum + parseFloat(order.subtotal || 0), 0);
+    const totalSales = approvedOrders.reduce((sum, order) => sum + parseFloat(order.netTotal || order.subtotal || 0), 0);
     
-    const recentOrdersFormatted = recentOrders.map(ro => ({
-      id: ro.id,
-      customerName: ro.customer ? ro.customer.name : 'New Customer',
-      status: ro.status,
-      subtotal: ro.subtotal,
-      date: ro.createdAt
-    }));
+    const recentOrdersFormatted = recentOrders.map(ro => {
+      let leadName = null;
+      if (!ro.customer && ro.newCustomerData) {
+        const lead = typeof ro.newCustomerData === 'string' ? JSON.parse(ro.newCustomerData) : ro.newCustomerData;
+        leadName = lead?.name || null;
+      }
+      return {
+        id: ro.id,
+        orderNo: ro.orderNo || `SO-${String(ro.id).padStart(4, '0')}`,
+        customerName: ro.customer ? ro.customer.name : (leadName || 'New Customer'),
+        status: ro.status,
+        subtotal: ro.netTotal && Number(ro.netTotal) > 0 ? ro.netTotal : ro.subtotal,
+        date: ro.createdAt
+      };
+    });
 
     res.json({
       totalSales,
@@ -4239,6 +4247,51 @@ app.get('/api/rep/dashboard', async (req, res) => {
 });
 
 // Sales Orders Routes
+app.get('/api/sales-orders/proforma', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const where = { status: 'PROFORMA' };
+    if (req.user && req.user.role === 'REP') {
+      where.repId = req.user.id;
+    }
+    const orders = await prisma.salesOrder.findMany({
+      where,
+      orderBy: { updatedAt: 'desc' },
+      include: { rep: { select: { username: true } }, customer: true, items: true }
+    });
+    res.json(orders);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/sales-orders/my', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const where = {};
+    if (req.user && req.user.role === 'REP') {
+      where.repId = req.user.id;
+    }
+    const statusFilter = String(req.query.status || '').trim().toUpperCase();
+    if (statusFilter && statusFilter !== 'ALL') {
+      where.status = statusFilter;
+    }
+    const orders = await prisma.salesOrder.findMany({
+      where,
+      orderBy: { updatedAt: 'desc' },
+      include: { rep: { select: { username: true } }, customer: true, items: true },
+      take: 80
+    });
+    res.json(orders);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/api/sales-orders/pending', async (req, res) => {
   try {
     if (isSupervisorUser(req)) {
@@ -4347,30 +4400,157 @@ app.get('/api/sales-orders/:id/factory-view', async (req, res) => {
 
 app.post('/api/sales-orders', async (req, res) => {
   try {
-    const { customerId, newCustomerData, subtotal, items } = req.body;
-    let repId = req.user.id; 
-    
-    const order = await prisma.salesOrder.create({
-      data: {
-        repId,
-        customerId: customerId ? parseInt(customerId) : null,
-        newCustomerData: newCustomerData || null,
-        subtotal,
-        items: {
-          create: items.map(item => ({
-            productId: item.productId,
-            product: item.product,
-            qty: item.qty,
-            rate: item.rate,
-            total: item.total
-          }))
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const {
+      id,
+      customerId,
+      newCustomerData,
+      status,
+      subtotal,
+      discountPct,
+      discountAmt,
+      packingCharge,
+      netTotal,
+      notes,
+      items
+    } = req.body || {};
+
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'Add at least one item to the order.' });
+    }
+
+    const reqStatus = String(status || 'PENDING').trim().toUpperCase();
+    const targetStatus = reqStatus === 'PROFORMA' ? 'PROFORMA' : 'PENDING';
+    const repId = req.user.id;
+    const parsedId = id ? parseInt(id, 10) : 0;
+
+    const cleanSubtotal = Number(parseFloat(subtotal || 0).toFixed(2)) || 0;
+    const cleanDiscPct = Number(parseFloat(discountPct || 0).toFixed(2)) || 0;
+    const cleanDiscAmt = Number(parseFloat(discountAmt || 0).toFixed(2)) || 0;
+    const cleanPacking = Number(parseFloat(packingCharge || 0).toFixed(2)) || 0;
+    const computedNet = Number((cleanSubtotal - cleanDiscAmt + cleanPacking).toFixed(2));
+    const cleanNetTotal = netTotal != null ? Number(parseFloat(netTotal).toFixed(2)) : computedNet;
+    const cleanNotes = notes ? String(notes).trim() : null;
+
+    const saved = await prisma.$transaction(async (tx) => {
+      const itemPayload = items.map((item) => ({
+        productId: item.productId ? parseInt(item.productId, 10) : null,
+        product: String(item.product || '').trim(),
+        qty: Math.max(1, parseInt(item.qty || 1, 10)),
+        rate: Number(parseFloat(item.rate || 0).toFixed(2)) || 0,
+        total: Number(parseFloat(item.total || 0).toFixed(2)) || 0
+      }));
+
+      if (parsedId > 0) {
+        const existing = await tx.salesOrder.findUnique({ where: { id: parsedId } });
+        if (!existing) throw new Error('Order not found.');
+        if (req.user.role === 'REP' && existing.repId !== req.user.id) {
+          throw new Error('You can only edit your own Proforma orders.');
         }
-      },
-      include: { items: true }
+        if (existing.status !== 'PROFORMA' && req.user.role === 'REP') {
+          throw new Error('Only Proforma orders can be edited by a Sales Rep.');
+        }
+        await tx.salesOrderItem.deleteMany({ where: { salesOrderId: parsedId } });
+        const updated = await tx.salesOrder.update({
+          where: { id: parsedId },
+          data: {
+            customerId: customerId ? parseInt(customerId, 10) : null,
+            newCustomerData: newCustomerData || null,
+            status: targetStatus,
+            subtotal: cleanSubtotal,
+            discountPct: cleanDiscPct,
+            discountAmt: cleanDiscAmt,
+            packingCharge: cleanPacking,
+            netTotal: cleanNetTotal,
+            notes: cleanNotes,
+            items: { create: itemPayload }
+          },
+          include: { rep: { select: { username: true } }, customer: true, items: true }
+        });
+        await writeAuditLog(tx, req, {
+          module: 'SalesOrder',
+          action: targetStatus === 'PENDING' && existing.status === 'PROFORMA' ? 'CONFIRM' : 'UPDATE',
+          recordId: updated.id,
+          summary: `${targetStatus === 'PROFORMA' ? 'Updated Proforma' : 'Confirmed Order'} ${updated.orderNo || `SO-${updated.id}`} (₹${cleanNetTotal.toFixed(2)})`,
+          afterData: { id: updated.id, orderNo: updated.orderNo, status: targetStatus, netTotal: cleanNetTotal }
+        });
+        return updated;
+      }
+
+      const created = await tx.salesOrder.create({
+        data: {
+          repId,
+          customerId: customerId ? parseInt(customerId, 10) : null,
+          newCustomerData: newCustomerData || null,
+          status: targetStatus,
+          subtotal: cleanSubtotal,
+          discountPct: cleanDiscPct,
+          discountAmt: cleanDiscAmt,
+          packingCharge: cleanPacking,
+          netTotal: cleanNetTotal,
+          notes: cleanNotes,
+          items: { create: itemPayload }
+        }
+      });
+      const orderNo = `SO-${String(created.id).padStart(4, '0')}`;
+      const finalOrder = await tx.salesOrder.update({
+        where: { id: created.id },
+        data: { orderNo },
+        include: { rep: { select: { username: true } }, customer: true, items: true }
+      });
+      await writeAuditLog(tx, req, {
+        module: 'SalesOrder',
+        action: 'CREATE',
+        recordId: finalOrder.id,
+        summary: `Created ${targetStatus === 'PROFORMA' ? 'Proforma' : 'Confirmed Order'} ${orderNo} (₹${cleanNetTotal.toFixed(2)})`,
+        afterData: { id: finalOrder.id, orderNo, status: targetStatus, netTotal: cleanNetTotal }
+      });
+      return finalOrder;
     });
-    res.json(order);
+
+    res.json(saved);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    const code = err.message === 'Order not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
+  }
+});
+
+app.post('/api/sales-orders/:id/confirm', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const orderId = parseInt(req.params.id, 10);
+    const updated = await prisma.$transaction(async (tx) => {
+      const existing = await tx.salesOrder.findUnique({ where: { id: orderId } });
+      if (!existing) throw new Error('Order not found.');
+      if (req.user.role === 'REP' && existing.repId !== req.user.id) {
+        throw new Error('You can only confirm your own Proforma orders.');
+      }
+      if (existing.status !== 'PROFORMA') {
+        throw new Error(`Order is already ${existing.status}.`);
+      }
+      const next = await tx.salesOrder.update({
+        where: { id: orderId },
+        data: { status: 'PENDING' },
+        include: { rep: { select: { username: true } }, customer: true, items: true }
+      });
+      await writeAuditLog(tx, req, {
+        module: 'SalesOrder',
+        action: 'CONFIRM',
+        recordId: next.id,
+        summary: `Confirmed Proforma ${next.orderNo || `SO-${next.id}`} to Admin Confirmed Orders`,
+        beforeData: { status: existing.status },
+        afterData: { status: 'PENDING' }
+      });
+      return next;
+    });
+    res.json(updated);
+  } catch (err) {
+    const code = err.message === 'Order not found.' ? 404 : 400;
+    res.status(code).json({ error: err.message });
   }
 });
 
@@ -4430,9 +4610,23 @@ app.post('/api/sales-orders/:id/link-customer', requireAdmin, async (req, res) =
 app.post('/api/sales-orders/:id/status', requireAdmin, async (req, res) => {
   try {
     const { status } = req.body;
-    const order = await prisma.salesOrder.update({
-      where: { id: parseInt(req.params.id) },
-      data: { status }
+    const orderId = parseInt(req.params.id, 10);
+    const order = await prisma.$transaction(async (tx) => {
+      const existing = await tx.salesOrder.findUnique({ where: { id: orderId } });
+      if (!existing) throw new Error('Order not found.');
+      const updated = await tx.salesOrder.update({
+        where: { id: orderId },
+        data: { status }
+      });
+      await writeAuditLog(tx, req, {
+        module: 'SalesOrder',
+        action: status === 'APPROVED' ? 'APPROVE' : status === 'REJECTED' ? 'REJECT' : 'STATUS',
+        recordId: updated.id,
+        summary: `Changed ${updated.orderNo || `SO-${updated.id}`} status ${existing.status} -> ${status}`,
+        beforeData: { status: existing.status },
+        afterData: { status }
+      });
+      return updated;
     });
     res.json(order);
   } catch (err) {
