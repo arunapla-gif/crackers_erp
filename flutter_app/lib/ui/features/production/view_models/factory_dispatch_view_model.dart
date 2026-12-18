@@ -224,9 +224,9 @@ class FactoryDispatchViewModel extends ChangeNotifier {
         return null;
       }
     } else {
-      if (selectedCustomerId == null && typedCustomer.isEmpty) {
+      if (selectedCustomerId == null) {
         errorMessage =
-            'Select or enter a Consignee (Customer) for Transporter dispatch.';
+            'Select a verified Customer from Customer Master for Transporter dispatch.';
         notifyListeners();
         return null;
       }

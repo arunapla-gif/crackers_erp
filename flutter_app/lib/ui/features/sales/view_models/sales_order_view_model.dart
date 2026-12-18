@@ -38,7 +38,8 @@ class SalesOrderViewModel extends ChangeNotifier {
   bool _isVerifyingGstin = false;
   bool _isSubmitting = false;
   bool _isNewCustomer = false;
-  String _newCustomerType = 'UNREGISTERED'; // 'GST' | 'UNREGISTERED'
+  String _newCustomerType = 'GST'; // 'GST' | 'UNREGISTERED'
+  bool _isLeadGstinVerified = false;
   int? _selectedCustomerId;
   SalesOrderLeadCustomer _lead = const SalesOrderLeadCustomer(name: '');
   String _activeTab = 'NEW_ORDER'; // 'NEW_ORDER' | 'HISTORY'
@@ -62,6 +63,7 @@ class SalesOrderViewModel extends ChangeNotifier {
   bool get isSubmitting => _isSubmitting;
   bool get isNewCustomer => _isNewCustomer;
   String get newCustomerType => _newCustomerType;
+  bool get isLeadGstinVerified => _isLeadGstinVerified;
   int? get selectedCustomerId => _selectedCustomerId;
   SalesOrderLeadCustomer get lead => _lead;
   String get activeTab => _activeTab;
@@ -255,7 +257,8 @@ class SalesOrderViewModel extends ChangeNotifier {
     _selectedCustomerId = null;
     _customRates = const {};
     _isNewCustomer = false;
-    _newCustomerType = 'UNREGISTERED';
+    _newCustomerType = 'GST';
+    _isLeadGstinVerified = false;
     _lead = const SalesOrderLeadCustomer(name: '');
     _discountPct = 0.0;
     _packingCharge = 0.0;
@@ -293,6 +296,9 @@ class SalesOrderViewModel extends ChangeNotifier {
 
   void setNewCustomerType(String type) {
     _newCustomerType = type;
+    if (type != 'GST') {
+      _isLeadGstinVerified = false;
+    }
     _lead = SalesOrderLeadCustomer(
       name: _lead.name,
       mobile: _lead.mobile,
@@ -315,6 +321,9 @@ class SalesOrderViewModel extends ChangeNotifier {
     String? idNumber,
     String? gstin,
   }) {
+    if (gstin != null && gstin.trim().toUpperCase() != _lead.gstin.trim().toUpperCase()) {
+      _isLeadGstinVerified = false;
+    }
     _lead = SalesOrderLeadCustomer(
       name: name ?? _lead.name,
       mobile: mobile ?? _lead.mobile,
@@ -350,7 +359,9 @@ class SalesOrderViewModel extends ChangeNotifier {
         gstin: g,
         type: 'GST',
       );
+      _isLeadGstinVerified = true;
     } catch (e) {
+      _isLeadGstinVerified = false;
       _errorMessage = 'GSTIN verification failed: $e';
     } finally {
       _isVerifyingGstin = false;
@@ -377,8 +388,13 @@ class SalesOrderViewModel extends ChangeNotifier {
       return 'Please select a customer or add a new lead.';
     }
     if (_isNewCustomer) {
-      if (_newCustomerType == 'GST' && _lead.gstin.trim().length != 15) {
-        return 'Please enter a valid 15-character GSTIN.';
+      if (_newCustomerType == 'GST') {
+        if (_lead.gstin.trim().length != 15) {
+          return 'Please enter a valid 15-character GSTIN.';
+        }
+        if (!_isLeadGstinVerified) {
+          return 'Please click Fetch to verify GSTIN before saving.';
+        }
       }
       if (_newCustomerType == 'UNREGISTERED') {
         if (_lead.idNumber.trim().isEmpty) {
@@ -432,7 +448,8 @@ class SalesOrderViewModel extends ChangeNotifier {
       _selectedCustomerId = null;
       _customRates = const {};
       _isNewCustomer = false;
-      _newCustomerType = 'UNREGISTERED';
+      _newCustomerType = 'GST';
+      _isLeadGstinVerified = false;
       _lead = const SalesOrderLeadCustomer(name: '');
       _discountPct = 0.0;
       _packingCharge = 0.0;

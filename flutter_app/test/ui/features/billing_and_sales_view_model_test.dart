@@ -251,7 +251,13 @@ void main() {
       vm.toggleNewCustomer(true);
       vm.setCartQty(20, 2);
 
-      // Unregistered validation checks
+      // Defaults to GST Registered and requires GSTIN verification
+      expect(vm.newCustomerType, equals('GST'));
+      expect(await vm.submitOrder(), isFalse);
+      expect(vm.errorMessage, contains('15-character GSTIN'));
+
+      // Unregistered (rare URP) validation checks
+      vm.setNewCustomerType('UNREGISTERED');
       vm.updateLead(name: 'New Shop', idNumber: '', pincode: '626');
       expect(await vm.submitOrder(), isFalse);
       expect(vm.errorMessage, contains('Aadhaar / PAN'));

@@ -451,21 +451,45 @@ app.post('/api/customers', async (req, res) => {
   }
   const { id, name, mobile, reference, address, city, district, state, pincode, id_number, gstin, status, addresses, repId } = req.body;
   const currentStatus = status || 'Active';
+  const parsedId = id ? parseInt(id, 10) : 0;
+  const cleanName = String(name || '').trim().replace(/\s+/g, ' ');
+  const cleanGstin = String(gstin || 'URP').trim().toUpperCase() || 'URP';
   try {
+    if (!cleanName) {
+      return res.status(400).json({ error: 'Customer name is required.' });
+    }
+    if (cleanGstin !== 'URP') {
+      if (cleanGstin.length !== 15) {
+        return res.status(400).json({ error: 'GSTIN must be 15 characters (or URP).' });
+      }
+      const existingByGstin = await prisma.customer.findFirst({
+        where: {
+          gstin: { equals: cleanGstin, mode: 'insensitive' },
+          ...(parsedId > 0 ? { id: { not: parsedId } } : {})
+        },
+        select: { id: true, name: true }
+      });
+      if (existingByGstin) {
+        return res.status(400).json({
+          error: `GSTIN ${cleanGstin} is already registered to "${existingByGstin.name}".`
+        });
+      }
+    }
+
     const dataObj = { 
-      name, mobile, reference, address, city, district, state, pincode, id_number, gstin, status: currentStatus, addresses,
+      name: cleanName, mobile, reference, address, city, district, state, pincode, id_number, gstin: cleanGstin, status: currentStatus, addresses,
       repId: repId ? parseInt(repId) : null
     };
 
-    if (id) {
+    if (parsedId > 0) {
       const customer = await prisma.customer.update({
-        where: { id: parseInt(id) },
+        where: { id: parsedId },
         data: dataObj
       });
       return res.json(customer);
     } else {
       const customer = await prisma.customer.upsert({
-        where: { name },
+        where: { name: cleanName },
         update: dataObj,
         create: dataObj,
       });
@@ -4907,12 +4931,17 @@ app.get('/api/sales-orders/:id/fulfillment', async (req, res) => {
       prisma.stockLedger.findMany({ where: { qty: { gt: 0 } } }),
       prisma.product.findMany({
         where: { status: 'Active' },
-        select: { id: true, name: true, boxesPerCase: true, rate: true }
+        select: { id: true, name: true, type: true, factoryAliasId: true, boxesPerCase: true, rate: true }
       })
     ]);
 
     const prodById = new Map(products.map((p) => [p.id, p]));
     const prodByName = new Map(products.map((p) => [String(p.name).trim().toLowerCase(), p]));
+    const invByName = new Map(
+      products
+        .filter((p) => String(p.type || '').toUpperCase() === 'INV')
+        .map((p) => [String(p.name).trim().toLowerCase(), p])
+    );
     const stockMap = new Map();
     for (const row of ledger) {
       const key = `${row.godownId}::${String(row.product).trim().toLowerCase()}`;
@@ -4920,10 +4949,13 @@ app.get('/api/sales-orders/:id/fulfillment', async (req, res) => {
     }
 
     const itemsWithStock = order.items.map((item) => {
-      const prod = (item.productId && prodById.get(item.productId)) ||
+      const rawProd = (item.productId && prodById.get(item.productId)) ||
         prodByName.get(String(item.product || '').trim().toLowerCase()) ||
         null;
-      const lookupName = String(prod ? prod.name : item.product).trim().toLowerCase();
+      const invProd = (rawProd?.factoryAliasId && prodById.get(rawProd.factoryAliasId)) ||
+        invByName.get(String(rawProd ? rawProd.name : item.product).trim().toLowerCase()) ||
+        rawProd;
+      const lookupName = String(invProd ? invProd.name : item.product).trim().toLowerCase();
       const godownStock = {};
       for (const g of godowns) {
         godownStock[String(g.id)] = stockMap.get(`${g.id}::${lookupName}`) || 0;
@@ -4932,8 +4964,8 @@ app.get('/api/sales-orders/:id/fulfillment', async (req, res) => {
       const dispatchedQty = Number(item.dispatchedQty || 0);
       return {
         ...item,
-        productId: prod ? prod.id : item.productId,
-        boxesPerCase: Math.max(1, parseInt(prod?.boxesPerCase || 1, 10)),
+        productId: invProd ? invProd.id : item.productId,
+        boxesPerCase: Math.max(1, parseInt(invProd?.boxesPerCase || rawProd?.boxesPerCase || 1, 10)),
         orderedQty,
         dispatchedQty,
         pendingQty: Math.max(0, orderedQty - dispatchedQty),
@@ -6017,12 +6049,18 @@ app.post('/api/factory-dispatches', async (req, res) => {
 
       if (linkedOrder && cleanDestType === 'TRANSPORTER') {
         const dispatchByProdId = new Map();
+        const dispatchByName = new Map();
         for (const ri of resolvedItems) {
           dispatchByProdId.set(ri.productId, (dispatchByProdId.get(ri.productId) || 0) + ri.cartons);
+          dispatchByName.set(String(ri.productName).trim().toLowerCase(), (dispatchByName.get(String(ri.productName).trim().toLowerCase()) || 0) + ri.cartons);
         }
         let allFulfilled = true;
         for (const oi of linkedOrder.items) {
-          const addQty = oi.productId ? (dispatchByProdId.get(oi.productId) || 0) : 0;
+          const oiProd = oi.productId ? await tx.product.findUnique({ where: { id: oi.productId }, select: { factoryAliasId: true, name: true } }) : null;
+          const addQty =
+            (oi.productId ? (dispatchByProdId.get(oi.productId) || 0) : 0) ||
+            (oiProd?.factoryAliasId ? (dispatchByProdId.get(oiProd.factoryAliasId) || 0) : 0) ||
+            (dispatchByName.get(String(oi.product || '').trim().toLowerCase()) || 0);
           const nextDispatched = Number(oi.dispatchedQty || 0) + addQty;
           if (addQty > 0) {
             await tx.salesOrderItem.update({

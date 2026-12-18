@@ -35,6 +35,7 @@ class CustomerMasterViewModel extends ChangeNotifier {
   // Form state
   int? _editingId;
   bool _isUnregistered = false;
+  bool _isGstinVerified = false;
   String _gstin = '';
   String _name = '';
   String _mobile = '';
@@ -65,6 +66,7 @@ class CustomerMasterViewModel extends ChangeNotifier {
 
   int? get editingId => _editingId;
   bool get isUnregistered => _isUnregistered;
+  bool get isGstinVerified => _isGstinVerified;
   String get gstin => _gstin;
   String get name => _name;
   String get mobile => _mobile;
@@ -161,6 +163,7 @@ class CustomerMasterViewModel extends ChangeNotifier {
   void setRegistrationType(bool unregistered) {
     _isUnregistered = unregistered;
     _gstin = unregistered ? 'URP' : (_gstin == 'URP' ? '' : _gstin);
+    if (unregistered) _isGstinVerified = false;
     notifyListeners();
   }
 
@@ -178,6 +181,10 @@ class CustomerMasterViewModel extends ChangeNotifier {
     int? repId,
     bool clearRep = false,
   }) {
+    if (gstin != null &&
+        gstin.trim().toUpperCase() != _gstin.trim().toUpperCase()) {
+      _isGstinVerified = false;
+    }
     if (gstin != null) _gstin = gstin.toUpperCase();
     if (name != null) _name = name;
     if (mobile != null) _mobile = mobile;
@@ -245,7 +252,9 @@ class CustomerMasterViewModel extends ChangeNotifier {
           ),
         ];
       }
+      _isGstinVerified = true;
     } catch (e) {
+      _isGstinVerified = false;
       _errorMessage = e is ApiException
           ? 'GSTIN Lookup failed: ${e.message}'
           : 'GSTIN Lookup failed: $e';
@@ -282,6 +291,7 @@ class CustomerMasterViewModel extends ChangeNotifier {
     _isUnregistered =
         (customer.gstin ?? '').trim().toUpperCase() == 'URP';
     _gstin = customer.gstin ?? '';
+    _isGstinVerified = !_isUnregistered && _gstin.trim().length == 15;
     _name = customer.name;
     _mobile = customer.mobile ?? '';
     _reference = customer.reference ?? '';
@@ -304,6 +314,7 @@ class CustomerMasterViewModel extends ChangeNotifier {
   void clearForm({bool keepLeadState = false}) {
     _editingId = null;
     _isUnregistered = false;
+    _isGstinVerified = false;
     _gstin = '';
     _name = '';
     _mobile = '';
@@ -337,6 +348,29 @@ class CustomerMasterViewModel extends ChangeNotifier {
       _errorMessage = 'Customer Name is required.';
       notifyListeners();
       return false;
+    }
+    if (!_isUnregistered) {
+      if (_gstin.trim().length != 15) {
+        _errorMessage = 'Enter a valid 15-character GSTIN (or select URP).';
+        notifyListeners();
+        return false;
+      }
+      if (!_isGstinVerified) {
+        _errorMessage = 'Please verify the 15-digit GSTIN before saving.';
+        notifyListeners();
+        return false;
+      }
+    } else {
+      if (_idNumber.trim().isEmpty) {
+        _errorMessage = 'Aadhaar / PAN is required for URP customer.';
+        notifyListeners();
+        return false;
+      }
+      if (_pincode.trim().length != 6) {
+        _errorMessage = '6-digit Pincode is required for URP customer.';
+        notifyListeners();
+        return false;
+      }
     }
 
     _isSaving = true;

@@ -12477,12 +12477,12 @@ _.x=_.w=_.r=_.f=!1
 _.z=_.y=null
 _.Q=""
 _.as=null
-_.at=!1
-_.fr=_.dy=_.dx=_.db=_.cy=_.cx=_.CW=_.ch=_.ay=_.ax=""
-_.fx="Active"
-_.fy=f
-_.id=_.go=null
-_.k1=!1
+_.ax=_.at=!1
+_.fx=_.fr=_.dy=_.dx=_.db=_.cy=_.cx=_.CW=_.ch=_.ay=""
+_.fy="Active"
+_.go=f
+_.k1=_.id=null
+_.k2=!1
 _.CW$=0
 _.cx$=g
 _.db$=_.cy$=0},
@@ -14206,11 +14206,12 @@ _.z=_.y=0
 _.Q=""
 _.as=null
 _.CW=_.ch=_.ay=_.ax=_.at=!1
-_.cx="UNREGISTERED"
-_.cy=null
-_.db=h
-_.dx="NEW_ORDER"
-_.fr=_.dy=null
+_.cx="GST"
+_.cy=!1
+_.db=null
+_.dx=h
+_.dy="NEW_ORDER"
+_.fx=_.fr=null
 _.CW$=0
 _.cx$=i
 _.db$=_.cy$=0},
@@ -62996,10 +62997,10 @@ s.z=s.y=0
 s.Q=""
 s.as=null
 s.CW=!1
-s.cy=null
-s.db=B.rw
-s.dx="NEW_ORDER"
-s.fr=s.dy=null
+s.db=null
+s.dx=B.rw
+s.dy="NEW_ORDER"
+s.fx=s.fr=null
 s.p()
 s=p.d
 s.b="PENDING"
@@ -71760,16 +71761,16 @@ p=a.b
 o=B.e.q(p.r)
 n=o.length!==0||p.w.toUpperCase()==="GST"
 m=n?o.toUpperCase():"URP"
-q.k1=!0
+q.k2=!0
 o=a.a
-q.id=o
+q.k1=o
 q.at=!n
-q.ax=m
-q.ay=B.e.q(p.a)
-q.dx=B.e.q(p.c)
-q.ch=B.e.q(p.b)
-q.db=B.e.q(p.e)
-q.fr=B.e.q(p.f)
+q.ay=m
+q.ch=B.e.q(p.a)
+q.dy=B.e.q(p.c)
+q.CW=B.e.q(p.b)
+q.dx=B.e.q(p.e)
+q.fx=B.e.q(p.f)
 q.z="LEAD VERIFICATION MODE: Please verify all details and save to approve Order #"+o+"."
 q.p()
 s=!q.at&&m.length===15?2:3
@@ -71781,22 +71782,23 @@ return A.k($async$DJ,r)},
 e5(a){this.Q=a
 this.p()},
 mW(a,b,c,d,e,f,g,h,i,j,k,l){var s,r=this,q=e!=null
-if(q)r.ax=e.toUpperCase()
-if(h!=null)r.ay=h
-if(g!=null)r.ch=g
-if(j!=null)r.CW=j
-if(a!=null)r.cx=a
-if(l!=null)r.cy=l
+if(q&&B.e.q(e).toUpperCase()!==B.e.q(r.ay).toUpperCase())r.ax=!1
+if(q)r.ay=e.toUpperCase()
+if(h!=null)r.ch=h
+if(g!=null)r.CW=g
+if(j!=null)r.cx=j
+if(a!=null)r.cy=a
+if(l!=null)r.db=l
 s=i!=null
-if(s)r.db=i
-if(b!=null)r.dx=b
-if(d!=null)r.dy=d
-if(f!=null)r.fr=f
-if(c)r.go=null
-else if(k!=null)r.go=k
+if(s)r.dx=i
+if(b!=null)r.dy=b
+if(d!=null)r.fr=d
+if(f!=null)r.fx=f
+if(c)r.id=null
+else if(k!=null)r.id=k
 r.p()
-if(q&&!r.at&&B.e.q(r.ax).length===15)r.eF(B.e.q(r.ax))
-if(s&&B.e.q(r.db).length===6)r.f1(B.e.q(r.db))},
+if(q&&!r.at&&B.e.q(r.ay).length===15)r.eF(B.e.q(r.ay))
+if(s&&B.e.q(r.dx).length===6)r.f1(B.e.q(r.dx))},
 nW(a){var s=null
 return this.mW(s,s,!1,s,s,s,s,a,s,s,s,s)},
 GG(a){var s=null
@@ -71833,20 +71835,22 @@ p=4
 s=7
 return A.c(m.a.eF(h),$async$eF)
 case 7:l=c
-if(l.gr6().length!==0)m.ay=l.gr6()
-if(B.e.q(l.d).length!==0)m.cx=B.e.q(l.d)
-if(B.e.q(l.e).length!==0)m.dx=B.e.q(l.e)
-if(B.e.q(l.f).length!==0)m.dy=B.e.q(l.f)
-if(B.e.q(l.r).length!==0)m.cy=A.vT(l.r,"")
-if(B.e.q(l.w).length!==0)m.db=B.e.q(l.w)
-if(l.y.length!==0)m.fy=l.y
-else{j=m.cx
-if(j.length!==0||m.dx.length!==0)m.fy=A.a([new A.kc("Principal Place",j,m.dx,m.dy,m.cy,m.db)],t.sL)}n.push(6)
+if(l.gr6().length!==0)m.ch=l.gr6()
+if(B.e.q(l.d).length!==0)m.cy=B.e.q(l.d)
+if(B.e.q(l.e).length!==0)m.dy=B.e.q(l.e)
+if(B.e.q(l.f).length!==0)m.fr=B.e.q(l.f)
+if(B.e.q(l.r).length!==0)m.db=A.vT(l.r,"")
+if(B.e.q(l.w).length!==0)m.dx=B.e.q(l.w)
+if(l.y.length!==0)m.go=l.y
+else{j=m.cy
+if(j.length!==0||m.dy.length!==0)m.go=A.a([new A.kc("Principal Place",j,m.dy,m.fr,m.db,m.dx)],t.sL)}m.ax=!0
+n.push(6)
 s=5
 break
 case 4:p=3
 g=o.pop()
 k=A.a2(g)
+m.ax=!1
 m.y=k instanceof A.bl?"GSTIN Lookup failed: "+k.a:"GSTIN Lookup failed: "+A.o(k)
 n.push(6)
 s=5
@@ -71871,9 +71875,9 @@ p=4
 s=7
 return A.c(m.a.f1(j),$async$f1)
 case 7:l=c
-if(l!=null){if(B.e.q(l.a).length!==0)m.dx=B.e.q(l.a)
-if(B.e.q(l.b).length!==0)m.dy=B.e.q(l.b)
-if(B.e.q(l.c).length!==0)m.cy=A.vT(l.c,"")}n.push(6)
+if(l!=null){if(B.e.q(l.a).length!==0)m.dy=B.e.q(l.a)
+if(B.e.q(l.b).length!==0)m.fr=B.e.q(l.b)
+if(B.e.q(l.c).length!==0)m.db=A.vT(l.c,"")}n.push(6)
 s=5
 break
 case 4:p=3
@@ -71892,42 +71896,58 @@ case 2:return A.i(o.at(-1),r)}})
 return A.k($async$f1,r)},
 af4(a){var s=this
 s.as=null
-s.at=!1
-s.fr=s.dy=s.dx=s.db=s.cy=s.cx=s.CW=s.ch=s.ay=s.ax=""
-s.fx="Active"
-s.fy=B.h1
-s.z=s.y=s.go=null
-s.k1=!1
-s.id=null
+s.ax=s.at=!1
+s.fx=s.fr=s.dy=s.dx=s.db=s.cy=s.cx=s.CW=s.ch=s.ay=""
+s.fy="Active"
+s.go=B.h1
+s.z=s.y=s.id=null
+s.k2=!1
+s.k1=null
 s.p()},
 d9(){return this.af4(!1)},
 da(){this.z=this.y=null
 this.p()},
 uo(){var s=0,r=A.l(t.y),q,p=2,o=[],n=[],m=this,l,k,j,i,h,g,f,e,d
 var $async$uo=A.h(function(a,b){if(a===1){o.push(b)
-s=p}for(;;)switch(s){case 0:if(B.e.q(m.ay).length===0){m.y="Customer Name is required."
+s=p}for(;;)switch(s){case 0:if(B.e.q(m.ch).length===0){m.y="Customer Name is required."
 m.p()
 q=!1
 s=1
-break}m.r=!0
+break}if(!m.at){if(B.e.q(m.ay).length!==15){m.y="Enter a valid 15-character GSTIN (or select URP)."
+m.p()
+q=!1
+s=1
+break}if(!m.ax){m.y="Please verify the 15-digit GSTIN before saving."
+m.p()
+q=!1
+s=1
+break}}else{if(B.e.q(m.fx).length===0){m.y="Aadhaar / PAN is required for URP customer."
+m.p()
+q=!1
+s=1
+break}if(B.e.q(m.dx).length!==6){m.y="6-digit Pincode is required for URP customer."
+m.p()
+q=!1
+s=1
+break}}m.r=!0
 m.z=m.y=null
 m.p()
 p=4
-l=m.at?"URP":B.e.q(m.ax).toUpperCase()
+l=m.at?"URP":B.e.q(m.ay).toUpperCase()
 g=m.as
 if(g==null)g=0
-k=new A.dJ(g,B.e.q(m.ay),B.e.q(m.ch),B.e.q(m.CW),B.e.q(m.cx),B.e.q(m.dx),B.e.q(m.dy),B.e.q(m.cy),B.e.q(m.db),B.e.q(m.fr),l,m.fx,m.fy,m.go,null)
+k=new A.dJ(g,B.e.q(m.ch),B.e.q(m.CW),B.e.q(m.cx),B.e.q(m.cy),B.e.q(m.dy),B.e.q(m.fr),B.e.q(m.db),B.e.q(m.dx),B.e.q(m.fx),l,m.fy,m.go,m.id,null)
 g=m.a
 s=7
 return A.c(g.nZ(k),$async$uo)
 case 7:j=b
-s=m.k1&&m.id!=null&&j.a>0?8:9
+s=m.k2&&m.k1!=null&&j.a>0?8:9
 break
-case 8:f=m.id
+case 8:f=m.k1
 f.toString
 s=10
 return A.c(m.c.qV(f,j.a),$async$uo)
-case 10:f=m.id
+case 10:f=m.k1
 f.toString
 i=f
 m.d9()
@@ -73538,21 +73558,21 @@ s.cx$=r
 s.CW$=0
 q.at.m()
 q.am()},
-a54(){var s=this,r=s.a.c,q=r.at?"":r.ax
+a54(){var s=this,r=s.a.c,q=r.at?"":r.ay
 A.cl(s.d,q)
-A.cl(s.e,r.ay)
-A.cl(s.f,r.ch)
-A.cl(s.r,r.CW)
-A.cl(s.w,r.cx)
-A.cl(s.x,r.db)
-A.cl(s.y,r.dx)
-A.cl(s.z,r.dy)
-A.cl(s.Q,r.fr)
+A.cl(s.e,r.ch)
+A.cl(s.f,r.CW)
+A.cl(s.r,r.cx)
+A.cl(s.w,r.cy)
+A.cl(s.x,r.dx)
+A.cl(s.y,r.dy)
+A.cl(s.z,r.fr)
+A.cl(s.Q,r.fx)
 A.cl(s.as,r.Q)},
 Jo(){var s=0,r=A.l(t.H),q,p=this,o,n,m
 var $async$Jo=A.h(function(a,b){if(a===1)return A.i(b,r)
 for(;;)switch(s){case 0:o=p.a.c
-n=o.k1
+n=o.k2
 s=3
 return A.c(o.uo(),$async$Jo)
 case 3:m=b
@@ -73561,36 +73581,39 @@ if(o==null||!m){s=1
 break}if(n)A.ic(o).iE("/pending-orders",null)
 case 1:return A.j(q,r)}})
 return A.k($async$Jo,r)},
-a52(a){var s,r,q=this.a.c
-q.as=a.a
+a52(a){var s,r,q,p=this.a.c
+p.as=a.a
 s=a.z
 r=s==null
-q.at=B.e.q(r?"":s).toUpperCase()==="URP"
-q.ax=r?"":s
-q.ay=a.b
+q=B.e.q(r?"":s).toUpperCase()==="URP"
+p.at=q
+if(r)s=""
+p.ay=s
+p.ax=!q&&B.e.q(s).length===15
+p.ch=a.b
 s=a.c
-q.ch=s==null?"":s
+p.CW=s==null?"":s
 s=a.d
-q.CW=s==null?"":s
+p.cx=s==null?"":s
 s=a.e
-q.cx=s==null?"":s
-q.cy=A.vT(a.w,"")
+p.cy=s==null?"":s
+p.db=A.vT(a.w,"")
 s=a.x
-q.db=s==null?"":s
+p.dx=s==null?"":s
 s=a.f
-q.dx=s==null?"":s
+p.dy=s==null?"":s
 s=a.r
-q.dy=s==null?"":s
+p.fr=s==null?"":s
 s=a.y
-q.fr=s==null?"":s
-q.fx=a.Q
-q.fy=a.as
-q.go=a.at
-q.k1=!1
-q.z=q.y=q.id=null
-q.p()
-q=this.at
-if(q.f.length!==0)q.hg(0,B.cU,B.eH)},
+p.fx=s==null?"":s
+p.fy=a.Q
+p.go=a.as
+p.id=a.at
+p.k2=!1
+p.z=p.y=p.k1=null
+p.p()
+p=this.at
+if(p.f.length!==0)p.hg(0,B.cU,B.eH)},
 G(a){return new A.cK(new A.aQ9(this),null,this.a.c,null)}}
 A.aQb.prototype={
 $1(a){var s=this.a
@@ -73607,8 +73630,8 @@ s.DJ(r)}},
 $S:4}
 A.aQ9.prototype={
 $2(a2,a3){var s,r,q,p,o,n,m,l,k,j,i,h,g,f,e=null,d="Customer Master",c="\u2022",b=this.a,a=b.a.c,a0=a.gYo(),a1=e
-if(a.go!=null)for(s=J.b1(a.e);s.t();){r=s.gL()
-if(r.a===a.go){a1=r
+if(a.id!=null)for(s=J.b1(a.e);s.t();){r=s.gL()
+if(r.a===a.id){a1=r
 break}}s=t.p
 q=A.a([new A.eP(d,"Manage GST registered & URP customers, GSTIN auto-lookup, and Sales Rep assignment.",B.be,A.a([A.cD(B.fx,e,B.hh,a.f?e:new A.aPS(a),e)],s),e),B.aS],s)
 p=a.y
@@ -73616,7 +73639,7 @@ if(p!=null)B.h.v(q,A.a([new A.dW(p,e,a.gbM(),e),B.Y],s))
 p=a.z
 if(p!=null)B.h.v(q,A.a([new A.fZ(p,a.gbM(),e),B.Y],s))
 p=a.as!=null?"Edit Customer Details":"Customer Details Master"
-if(a.k1){o=a.id
+if(a.k2){o=a.k1
 o=new A.bH("LEAD VERIFICATION #"+A.o(o==null?"":o),B.d2,B.bw,e,e)}else o=e
 n=a.at
 m=A.dT(B.aim,e,n,!0,!1,B.aHg,new A.aH("reg_"+n,t.O),new A.aPT(a),e,t.y)
@@ -73630,12 +73653,12 @@ h=a1==null?e:a1.b
 if(h==null)h=""
 g=J.dV(a.e,new A.aQ3(),t.a6)
 g=A.x(g,g.$ti.i("ad.E"))
-f=a.go==null?e:new A.aQ4(a)
+f=a.id==null?e:new A.aQ4(a)
 g=A.a([new A.fa(A.a([m,n,l,i,A.kX(e,h,"-- No Rep Assigned --","Sales Rep Assignment",f,e,new A.aQ5(a),g,e,a1,t.cA),A.ax(e,B.P,!1,e,!0,B.C,e,A.ay(),b.r,e,e,e,e,e,2,B.ahK,B.I,!0,e,!0,e,!1,e,B.T,e,e,e,e,e,e,e,e,e,1,e,e,!1,c,e,new A.aQ6(a),e,e,e,!1,e,e,!1,e,!0,e,B.S,e,e,e,e,e,e,e,e,e,e,e,e,!0,B.M,e,B.V,e,e,e,e)],s),12,230,e),B.Y,A.ax(e,B.P,!1,e,!0,B.C,e,A.ay(),b.w,e,e,e,e,e,2,B.agV,B.I,!0,e,!0,e,!1,e,B.T,e,e,e,e,e,e,e,e,e,4,2,e,!1,c,e,new A.aQ7(a),e,e,e,!1,e,e,!1,e,!0,e,B.S,e,e,e,e,e,e,e,e,e,e,e,e,!0,B.M,e,B.V,e,e,e,e)],s)
-n=a.fy
+n=a.go
 if(n.length>1)B.h.v(g,A.a([B.aa,new A.B0(n,e)],s))
 g.push(B.Y)
-n=a.cy
+n=a.db
 j=A.a([k],j)
 g.push(new A.fa(A.a([new A.xD(n,new A.aQ8(a),e),A.ax(e,B.P,!1,e,!0,B.C,e,A.ay(),b.x,e,e,e,e,e,2,A.dw(e,e,e,e,e,e,"",e,!0,e,e,e,e,e,e,e,e,e,e,e,e,e,e,e,e,e,e,e,e,e,e,"6 digits",e,e,e,e,e,e,e,e,"Pincode",!0,!0,e,e,e,e,e,e,e,e,a.x?B.ku:e,e,e,e,e,e),B.I,!0,e,!0,e,!1,e,B.T,e,e,j,e,e,B.bJ,e,6,e,1,e,e,!1,c,e,new A.aPV(a),e,e,e,!1,e,e,!1,e,!0,e,B.S,e,e,e,e,e,e,e,e,e,e,e,e,!0,B.M,e,B.V,e,e,e,e),A.ax(e,B.P,!1,e,!0,B.C,e,A.ay(),b.y,e,e,e,e,e,2,B.wu,B.I,!0,e,!0,e,!1,e,B.T,e,e,e,e,e,e,e,e,e,1,e,e,!1,c,e,new A.aPW(a),e,e,e,!1,e,e,!1,e,!0,e,B.S,e,e,e,e,e,e,e,e,e,e,e,e,!0,B.M,e,B.V,e,e,e,e),A.ax(e,B.P,!1,e,!0,B.C,e,A.ay(),b.z,e,e,e,e,e,2,B.wv,B.I,!0,e,!0,e,!1,e,B.T,e,e,e,e,e,e,e,e,e,1,e,e,!1,c,e,new A.aPX(a),e,e,e,!1,e,e,!1,e,!0,e,B.S,e,e,e,e,e,e,e,e,e,e,e,e,!0,B.M,e,B.V,e,e,e,e),A.ax(e,B.P,!1,e,!0,B.C,e,A.ay(),b.Q,e,e,e,e,e,2,B.agW,B.I,!0,e,!0,e,!1,e,B.T,e,e,e,e,e,e,e,e,e,1,e,e,!1,c,e,new A.aPY(a),e,e,e,!1,e,e,!1,e,!0,e,B.S,e,e,e,e,e,e,e,e,e,e,e,e,!0,B.M,e,B.V,e,e,e,e)],s),12,200,e))
 g.push(B.aS)
@@ -73646,7 +73669,7 @@ k=A.eu(B.jb,l?e:new A.aPZ(a),e)
 l=l?e:b.gaAg()
 j=A.c3(e,B.a4,e,e,e,e,e,e,e,e,e)
 i=a.r?B.eg:B.f3
-g.push(A.a7(e,A.bc(B.hk,A.a([k,A.db(i,e,A.p(a.k1?"Save & Approve Lead":"Save Customer",e,e,e,e,e,e,e,e),l,j)],s),B.aO,B.Q,8,10),B.y,e,e,new A.ab(B.aM,e,m,n,e,e,B.L),e,e,e,e,B.bM,e,e,e))
+g.push(A.a7(e,A.bc(B.hk,A.a([k,A.db(i,e,A.p(a.k2?"Save & Approve Lead":"Save Customer",e,e,e,e,e,e,e,e),l,j)],s),B.aO,B.Q,8,10),B.y,e,e,new A.ab(B.aM,e,m,n,e,e,B.L),e,e,e,e,B.bM,e,e,e))
 q.push(new A.hQ(p,B.be,A.U(g,B.a7,B.q,B.r,B.x),o,e))
 q.push(B.aS)
 p=J.ba(a0)
@@ -73668,8 +73691,9 @@ $1(a){var s,r
 if(a!=null){s=this.a
 s.at=a
 if(a)r="URP"
-else{r=s.ax
-if(r==="URP")r=""}s.ax=r
+else{r=s.ay
+if(r==="URP")r=""}s.ay=r
+if(a)s.ax=!1
 s.p()}},
 $S:47}
 A.aPU.prototype={
@@ -75749,7 +75773,7 @@ if(g==null||g===m.y){m.d="Please select a destination godown."
 m.p()
 q=null
 s=1
-break}}else{if(m.at==null&&J.aO(k)===0){m.d="Select or enter a Consignee (Customer) for Transporter dispatch."
+break}}else{if(m.at==null){m.d="Select a verified Customer from Customer Master for Transporter dispatch."
 m.p()
 q=null
 s=1
@@ -80590,7 +80614,7 @@ return A.k($async$Ew,r)},
 da(){this.r=this.f=null
 this.p()}}
 A.Nf.prototype={
-guu(){var s,r,q,p,o=this.cy
+guu(){var s,r,q,p,o=this.db
 if(o==null)return null
 for(s=this.d,r=s.length,q=0;q<r;++q){p=s[q]
 if(p.a===o)return p}return null},
@@ -80648,7 +80672,7 @@ b_R(a){var s=0,r=A.l(t.H),q,p=2,o=[],n=[],m=this,l,k,j,i,h,g,f,e,d
 var $async$OM=A.h(function(b,c){if(b===1){o.push(c)
 s=p}for(;;)switch(s){case 0:if(m.at){s=1
 break}m.at=!0
-m.dy=null
+m.fr=null
 m.p()
 p=4
 h=m.b
@@ -80675,7 +80699,7 @@ break
 case 4:p=3
 d=o.pop()
 i=A.a2(d)
-m.dy="Failed to load catalog: "+A.o(i)
+m.fr="Failed to load catalog: "+A.o(i)
 n.push(6)
 s=5
 break
@@ -80691,7 +80715,7 @@ return A.k($async$OM,r)},
 n6(a){return this.apH(a)},
 apH(a){var s=0,r=A.l(t.H),q=this
 var $async$n6=A.h(function(b,c){if(b===1)return A.i(c,r)
-for(;;)switch(s){case 0:q.dx=a
+for(;;)switch(s){case 0:q.dy=a
 q.p()
 s=a==="HISTORY"?2:3
 break
@@ -80713,7 +80737,7 @@ break
 case 3:q=2
 k=p.pop()
 m=A.a2(k)
-n.dy="Failed to load order history: "+A.o(m)
+n.fr="Failed to load order history: "+A.o(m)
 o.push(5)
 s=4
 break
@@ -80757,29 +80781,30 @@ break
 case 4:p=a.r
 if(p!=null){q.CW=!0
 q.cx=p.w
-q.db=p}case 3:q.dx="NEW_ORDER"
-q.dy=null
-q.fr="Editing Proforma "+a.gk0()+"."
+q.dx=p}case 3:q.dy="NEW_ORDER"
+q.fr=null
+q.fx="Editing Proforma "+a.gk0()+"."
 q.p()
 return A.j(null,r)}})
 return A.k($async$P1,r)},
 qo(){var s=this
 s.x=s.w=null
 s.r.a1(0)
-s.cy=null
+s.db=null
 s.f=B.fa
 s.CW=!1
-s.cx="UNREGISTERED"
-s.db=B.rw
+s.cx="GST"
+s.cy=!1
+s.dx=B.rw
 s.z=s.y=0
 s.Q=""
-s.fr=s.dy=null
+s.fx=s.fr=null
 s.p()},
 hG(a){return this.anY(a)},
 anY(a){var s=0,r=A.l(t.H),q=1,p=[],o=this,n,m,l,k,j,i
 var $async$hG=A.h(function(b,c){if(b===1){p.push(c)
 s=q}for(;;)switch(s){case 0:j=a==null
-o.cy=j?null:a.a
+o.db=j?null:a.a
 o.f=B.fa
 o.p()
 s=!j&&!o.CW?2:3
@@ -80804,9 +80829,17 @@ break
 case 7:case 3:return A.j(null,r)
 case 1:return A.i(p.at(-1),r)}})
 return A.k($async$hG,r)},
-AB(a,b,c,d,e,f){var s=this,r=e==null?s.db.a:e,q=d==null?s.db.b:d,p=a==null?s.db.c:a,o=s.db,n=f==null?o.e:f,m=c==null?o.f:c,l=b==null?o.r:b
-s.db=new A.zd(r,q,p,o.d,n,m,l,s.cx)
-s.p()},
+AB(a,b,c,d,e,f){var s,r,q,p,o,n,m=this,l=b==null
+if(!l&&B.e.q(b).toUpperCase()!==B.e.q(m.dx.r).toUpperCase())m.cy=!1
+s=e==null?m.dx.a:e
+r=d==null?m.dx.b:d
+q=a==null?m.dx.c:a
+p=m.dx
+o=f==null?p.e:f
+n=c==null?p.f:c
+l=l?p.r:b
+m.dx=new A.zd(s,r,q,p.d,o,n,l,m.cx)
+m.p()},
 b6x(a){var s=null
 return this.AB(s,s,s,s,s,a)},
 b6u(a){var s=null
@@ -80821,27 +80854,29 @@ b6t(a){var s=null
 return this.AB(s,a,s,s,s,s)},
 QJ(){var s=0,r=A.l(t.H),q,p=2,o=[],n=[],m=this,l,k,j,i,h,g,f
 var $async$QJ=A.h(function(a,b){if(a===1){o.push(b)
-s=p}for(;;)switch(s){case 0:g=B.e.q(m.db.r).toUpperCase()
-if(J.aO(g)!==15){m.dy="Enter a valid 15-character GSTIN."
+s=p}for(;;)switch(s){case 0:g=B.e.q(m.dx.r).toUpperCase()
+if(J.aO(g)!==15){m.fr="Enter a valid 15-character GSTIN."
 m.p()
 s=1
 break}m.ay=!0
-m.dy=null
+m.fr=null
 m.p()
 p=4
 s=7
 return A.c(m.b.eF(g),$async$QJ)
 case 7:l=b
 j=l.gr6()
-i=m.db
-m.db=new A.zd(j,i.b,l.e,l.r,l.w,i.f,g,"GST")
+i=m.dx
+m.dx=new A.zd(j,i.b,l.e,l.r,l.w,i.f,g,"GST")
+m.cy=!0
 n.push(6)
 s=5
 break
 case 4:p=3
 f=o.pop()
 k=A.a2(f)
-m.dy="GSTIN verification failed: "+A.o(k)
+m.cy=!1
+m.fr="GSTIN verification failed: "+A.o(k)
 n.push(6)
 s=5
 break
@@ -80859,29 +80894,29 @@ if(b<=0)s.N(0,a)
 else s.j(0,a,b)
 this.p()},
 aS3(){var s=this,r=s.CW
-if(!r&&s.cy==null)return"Please select a customer or add a new lead."
+if(!r&&s.db==null)return"Please select a customer or add a new lead."
 if(r){r=s.cx
-if(r==="GST"&&B.e.q(s.db.r).length!==15)return"Please enter a valid 15-character GSTIN."
-if(r==="UNREGISTERED"){r=s.db
+if(r==="GST"){if(B.e.q(s.dx.r).length!==15)return"Please enter a valid 15-character GSTIN."
+if(!s.cy)return"Please click Fetch to verify GSTIN before saving."}if(r==="UNREGISTERED"){r=s.dx
 if(B.e.q(r.f).length===0)return"Please provide Aadhaar / PAN for Unregistered customer."
-if(B.e.q(r.e).length!==6)return"Please provide a 6-digit Pincode for Unregistered customer."}if(B.e.q(s.db.a).length===0)return"Please provide the customer Name (or Fetch via GSTIN)."}if(s.gME().length===0)return"Add at least one item to your order."
+if(B.e.q(r.e).length!==6)return"Please provide a 6-digit Pincode for Unregistered customer."}if(B.e.q(s.dx.a).length===0)return"Please provide the customer Name (or Fetch via GSTIN)."}if(s.gME().length===0)return"Add at least one item to your order."
 return null},
 Bu(a){return this.aqC(a)},
 aqC(a2){var s=0,r=A.l(t.y),q,p=2,o=[],n=[],m=this,l,k,j,i,h,g,f,e,d,c,b,a,a0,a1
 var $async$Bu=A.h(function(a3,a4){if(a3===1){o.push(a4)
 s=p}for(;;)switch(s){case 0:a0=m.aS3()
-if(a0!=null){m.dy=a0
+if(a0!=null){m.fr=a0
 m.p()
 q=!1
 s=1
 break}m.ch=!0
-m.fr=m.dy=null
+m.fx=m.fr=null
 m.p()
 p=4
 j=m.w
 i=m.CW
-h=i?null:m.cy
-i=i?m.db:null
+h=i?null:m.db
+i=i?m.dx:null
 g=A.cX(B.o.T(m.gxl(),2))
 f=A.cX(B.o.T(m.y,2))
 e=m.gXS()
@@ -80894,14 +80929,15 @@ case 7:l=a4
 m.as=l
 m.x=m.w=null
 m.r.a1(0)
-m.cy=null
+m.db=null
 m.f=B.fa
 m.CW=!1
-m.cx="UNREGISTERED"
-m.db=B.rw
+m.cx="GST"
+m.cy=!1
+m.dx=B.rw
 m.z=m.y=0
 m.Q=""
-m.fr=a2==="PROFORMA"?"Proforma "+l.gk0()+" saved! Print/share PDF or confirm later.":"Order "+l.gk0()+" confirmed & sent to Admin!"
+m.fx=a2==="PROFORMA"?"Proforma "+l.gk0()+" saved! Print/share PDF or confirm later.":"Order "+l.gk0()+" confirmed & sent to Admin!"
 q=!0
 n=[1]
 s=5
@@ -80912,7 +80948,7 @@ break
 case 4:p=3
 a1=o.pop()
 k=A.a2(a1)
-m.dy="Error submitting order: "+A.o(k)
+m.fr="Error submitting order: "+A.o(k)
 q=!1
 n=[1]
 s=5
@@ -80933,13 +80969,13 @@ E3(a){return this.aUE(a)},
 aUE(a){var s=0,r=A.l(t.y),q,p=2,o=[],n=[],m=this,l,k,j,i
 var $async$E3=A.h(function(b,c){if(b===1){o.push(c)
 s=p}for(;;)switch(s){case 0:m.ch=!0
-m.fr=m.dy=null
+m.fx=m.fr=null
 m.p()
 p=4
 s=7
 return A.c(m.a.nm(a),$async$E3)
 case 7:l=c
-m.fr="Proforma "+l.gk0()+" confirmed & sent to Admin!"
+m.fx="Proforma "+l.gk0()+" confirmed & sent to Admin!"
 s=8
 return A.c(m.mH(),$async$E3)
 case 8:q=!0
@@ -80952,7 +80988,7 @@ break
 case 4:p=3
 i=o.pop()
 k=A.a2(i)
-m.dy="Error confirming Proforma: "+A.o(k)
+m.fr="Error confirming Proforma: "+A.o(k)
 q=!1
 n=[1]
 s=5
@@ -80969,7 +81005,7 @@ break
 case 6:case 1:return A.j(q,r)
 case 2:return A.i(o.at(-1),r)}})
 return A.k($async$E3,r)},
-da(){this.fr=this.dy=null
+da(){this.fx=this.fr=null
 this.p()}}
 A.aE_.prototype={
 $0(){return A.ER(A.be8(),t.N,t.F5)},
@@ -82509,7 +82545,7 @@ s.CW$=0
 q.am()},
 q7(a,b){var s=a.a
 if(s.a!==b)a.cG(s.yQ(A.fD(B.Z,b.length),b))},
-abM(){var s,r,q,p,o=this,n=o.a.c.db
+abM(){var s,r,q,p,o=this,n=o.a.c.dx
 o.q7(o.d,n.r)
 o.q7(o.e,n.a)
 o.q7(o.f,n.b)
@@ -82560,9 +82596,9 @@ r=A.a3(24)
 q=A.be(B.ac,1)
 p=t.p
 o=A.a([],p)
-n=a0.dy
-if(n!=null)B.h.v(o,A.a([new A.dW(n,a,a0.gbM(),a),B.aa],p))
 n=a0.fr
+if(n!=null)B.h.v(o,A.a([new A.dW(n,a,a0.gbM(),a),B.aa],p))
+n=a0.fx
 if(n!=null)B.h.v(o,A.a([new A.fZ(n,a0.gbM(),a),B.aa],p))
 o.push(B.bwe)
 o.push(B.Y)
@@ -82593,9 +82629,9 @@ axW(a0,a1){var s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,d,c,b=this,a=null
 if(a0.at&&A.cJ(a0.c,t.U_).length===0)return B.cd
 s=t.p
 r=A.a([],s)
-q=a0.dy
-if(q!=null)B.h.v(r,A.a([new A.dW(q,a0.gbM(),a,a),B.Y],s))
 q=a0.fr
+if(q!=null)B.h.v(r,A.a([new A.dW(q,a0.gbM(),a,a),B.Y],s))
+q=a0.fx
 if(q!=null){q=A.a([new A.fZ(q,a0.gbM(),a)],s)
 p=a0.as
 if(p!=null)B.h.v(q,A.a([B.av,new A.dh(B.fl,a,a,A.cD(B.wn,a,A.p("Print / Share "+p.gk0()+" Proforma PDF",a,a,a,a,a,a,a,a),new A.b5i(b,a0),a),a)],s))
@@ -82616,7 +82652,7 @@ l=t.Ea
 k=A.cJ(a0.d,l)
 j=A.M(k).i("E<1,co<dJ>>")
 k=A.x(new A.E(k,new A.b5k(),j),j.i("ad.E"))
-j=a0.cy==null?a:new A.b5l(a0)
+j=a0.db==null?a:new A.b5l(a0)
 o.push(A.kX(a,n,"Search Customer...","Select Customer",j,a,a0.gRn(),k,a,m,l))}else o.push(b.axU(a0))
 r.push(A.a7(a,A.U(o,B.a7,B.q,B.r,B.x),B.y,a,a,new A.ab(B.H,a,p,q,a,a,B.L),a,a,a,a,B.fT,a,a,a))
 r.push(B.bN)
@@ -82675,9 +82711,9 @@ $1(a){return A.bcX(this.a)},
 $S:39}
 A.b5u.prototype={
 $2(a,b){var s=null,r=this.a,q=r.a.c,p=q.gamJ(),o=t.N
-o=A.ch(new A.ca(B.nF,A.Ey(s,new A.b5t(q),B.b6d,A.d7([q.dx],o),o),s),s,s)
-o=A.a([new A.W(B.v8,o,s),A.ap(q.dx==="HISTORY"?r.axC(q):r.axW(q,p),1)],t.p)
-if(q.dx==="NEW_ORDER")o.push(r.ayf(q))
+o=A.ch(new A.ca(B.nF,A.Ey(s,new A.b5t(q),B.b6d,A.d7([q.dy],o),o),s),s,s)
+o=A.a([new A.W(B.v8,o,s),A.ap(q.dy==="HISTORY"?r.axC(q):r.axW(q,p),1)],t.p)
+if(q.dy==="NEW_ORDER")o.push(r.ayf(q))
 return A.fY(s,A.U(o,B.w,B.q,B.r,B.x),"Sales Order Entry")},
 $S:37}
 A.b5t.prototype={
@@ -82700,7 +82736,7 @@ $S:0}
 A.b5j.prototype={
 $0(){var s=this.a,r=!s.CW
 s.CW=r
-if(r){s.cy=null
+if(r){s.db=null
 s.f=B.fa}s.p()
 return null},
 $S:0}
@@ -82739,10 +82775,10 @@ $S:1}
 A.b5b.prototype={
 $1(a){var s,r,q
 if(a.gc8(a)){s=this.a
-r=a.gab(a)
-s.cx=r
-q=s.db
-s.db=new A.zd(q.a,q.b,q.c,q.d,q.e,q.f,q.r,r)
+r=s.cx=a.gab(a)
+if(r!=="GST")s.cy=!1
+q=s.dx
+s.dx=new A.zd(q.a,q.b,q.c,q.d,q.e,q.f,q.r,r)
 s.p()}},
 $S:111}
 A.b5c.prototype={
@@ -158410,7 +158446,7 @@ B.ny=new A.n2(2,"inactive")
 B.nz=new A.n2(3,"hidden")
 B.u_=new A.n2(4,"paused")
 B.Zl=new A.B8(1,"1.0.0")
-B.Zm=new A.B8(38,"1.0.37")
+B.Zm=new A.B8(39,"1.0.38")
 B.Zn=new A.HT(!1,null)
 B.Zo=new A.HT(!0,null)
 B.Zp=new A.aiD(!1,127)
