@@ -4723,14 +4723,18 @@ app.get('/api/ewaybill/reports/recent', async (req, res) => {
       const yyyy = dateObj.getFullYear();
       const dateStr = `${dd}/${mm}/${yyyy}`;
 
-      const ewayUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/ewayapi/getewaybillsfortransporter?email=${encodeURIComponent(email)}&date=${encodeURIComponent(dateStr)}`;
+      const ewayUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/ewayapi/getewaybillsbydate?email=${encodeURIComponent(email)}&date=${encodeURIComponent(dateStr)}`;
       try {
         const { response: ewayResp, data: ewayData } = await whitebooksRequest(ewayUrl, { method: 'GET' });
         if (ewayResp.ok && (ewayData.status_cd === '1' || ewayData.status_cd === 1)) {
           return { success: true, date: dateStr, data: ewayData.data };
-        } else {
-          return { success: false, date: dateStr, error: ewayData.error || ewayData };
         }
+        const errList = Array.isArray(ewayData?.error) ? ewayData.error : [];
+        const isNoRecords = errList.some((e) => String(e?.errorCode || '') === '418');
+        if (isNoRecords) {
+          return { success: true, date: dateStr, data: [] };
+        }
+        return { success: false, date: dateStr, error: ewayData.error || ewayData };
       } catch (err) {
         return { success: false, date: dateStr, error: err.message };
       }
