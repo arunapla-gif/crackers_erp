@@ -1018,7 +1018,92 @@ function formatDdMmYyyy(dateVal) {
   return `${dd}/${mm}/${yyyy}`;
 }
 
-// E-Way Bill Generation via Whitebooks v1.03
+const whitebooksAuthCache = new Map();
+
+function getWhitebooksConfig() {
+  return {
+    email: process.env.WHITEBOOKS_EMAIL?.trim() || '',
+    username: process.env.WHITEBOOKS_USERNAME?.trim() || '',
+    password: process.env.WHITEBOOKS_PASSWORD?.trim() || '',
+    gstin: process.env.WHITEBOOKS_GSTIN?.trim().toUpperCase() || '',
+    clientId: process.env.WHITEBOOKS_CLIENT_ID?.trim() || '',
+    clientSecret: process.env.WHITEBOOKS_CLIENT_SECRET?.trim() || ''
+  };
+}
+
+async function ensureWhitebooksSession({ force = false } = {}) {
+  const { email, username, password, gstin, clientId, clientSecret } = getWhitebooksConfig();
+  if (!email || !username || !password || !gstin || !clientId || !clientSecret) {
+    return { ok: false, message: 'Whitebooks E-Way Bill credentials are not configured.' };
+  }
+  const lastAuth = whitebooksAuthCache.get(gstin) || 0;
+  if (!force && (Date.now() - lastAuth) < 5 * 60 * 60 * 1000) {
+    return { ok: true };
+  }
+  const authUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/authenticate?email=${encodeURIComponent(email)}&username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`;
+  const authRes = await fetch(authUrl, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      client_id: clientId,
+      client_secret: clientSecret,
+      gstin,
+      ip_address: '127.0.0.1'
+    }
+  });
+  let authData = {};
+  try { authData = await authRes.json(); } catch (_) {}
+  if (!authRes.ok || authData.status_cd === '0' || authData.status_cd === 0) {
+    return {
+      ok: false,
+      message: authData.status_desc || authData.message || `Whitebooks auth failed (HTTP ${authRes.status})`,
+      details: authData
+    };
+  }
+  whitebooksAuthCache.set(gstin, Date.now());
+  return { ok: true };
+}
+
+async function whitebooksRequest(url, { method = 'GET', body = null } = {}) {
+  const { username, gstin, clientId, clientSecret } = getWhitebooksConfig();
+  const session = await ensureWhitebooksSession();
+  if (!session.ok) {
+    const err = new Error(session.message);
+    err.details = session.details;
+    throw err;
+  }
+
+  const doFetch = async () => {
+    const headers = {
+      'Content-Type': 'application/json',
+      client_id: clientId,
+      client_secret: clientSecret,
+      gstin,
+      ip_address: '127.0.0.1'
+    };
+    if (username) headers['user_name'] = username;
+    const response = await fetch(url, {
+      method,
+      headers,
+      ...(body !== null ? { body: typeof body === 'string' ? body : JSON.stringify(body) } : {})
+    });
+    let data = {};
+    try { data = await response.json(); } catch (_) { data = {}; }
+    return { response, data };
+  };
+
+  let { response, data } = await doFetch();
+  const desc = String(data.status_desc || data.message || '').toLowerCase();
+  if ((!response.ok || data.status_cd === '0' || data.status_cd === 0) && desc.includes('token')) {
+    const reAuth = await ensureWhitebooksSession({ force: true });
+    if (reAuth.ok) {
+      ({ response, data } = await doFetch());
+    }
+  }
+  return { response, data };
+}
+
+// E-Way Bill Generation via Whitebooks v1.03 (matches Transport ERP pattern)
 app.post('/api/invoices/:number/ewaybill', async (req, res) => {
   try {
     if (isSupervisorUser(req)) {
@@ -1146,51 +1231,28 @@ app.post('/api/invoices/:number/ewaybill', async (req, res) => {
       totInvValue: Number(parseFloat(invoice.grand_total || 0).toFixed(2)),
       transporterId: transporterId.length === 15 ? transporterId : '',
       transporterName,
-      transDocNo: '',
       transMode: '1',
       transDistance: String(transDist),
-      transDocDate: formatDdMmYyyy(invoice.date),
       vehicleNo: mode === 'PART_A' ? '' : cleanVehicle,
       vehicleType: 'R',
       itemList
     };
+    if (!ewbPayload.vehicleNo) delete ewbPayload.vehicleNo;
+    if (!ewbPayload.fromAddr2) delete ewbPayload.fromAddr2;
+    if (!ewbPayload.toAddr2) delete ewbPayload.toAddr2;
+    if (!ewbPayload.transporterId) delete ewbPayload.transporterId;
+    if (!ewbPayload.transporterName) delete ewbPayload.transporterName;
 
-    const authUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/authenticate?email=${encodeURIComponent(email)}&username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`;
-    const authResponse = await fetch(authUrl, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        client_id: clientId,
-        client_secret: clientSecret,
-        gstin: wbGstin,
-        ip_address: '127.0.0.1'
-      }
-    });
-    const authData = await authResponse.json();
-    const token = authData.authtoken || authData.data?.authtoken || authData.AuthToken || '';
-    if (!authResponse.ok || authData.status_cd === '0' || !token) {
-      return res.status(502).json({ error: 'Whitebooks Auth Failed', details: authData });
-    }
-
-    const genUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/ewayapi/genewaybill?email=${encodeURIComponent(email)}`;
-    const genResp = await fetch(genUrl, {
+    const genUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/ewayapi/generateewaybill?email=${encodeURIComponent(email)}`;
+    const { response: genResp, data: genData } = await whitebooksRequest(genUrl, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        client_id: clientId,
-        client_secret: clientSecret,
-        gstin: wbGstin,
-        authtoken: token,
-        ip_address: '127.0.0.1'
-      },
-      body: JSON.stringify(ewbPayload)
+      body: ewbPayload
     });
-    const genData = await genResp.json();
     const ewbNo = String(
       genData.ewayBillNo || genData.data?.ewayBillNo || genData.EwbNo || ''
     ).trim();
 
-    if (!genResp.ok || genData.status_cd === '0' || !ewbNo) {
+    if (!genResp.ok || genData.status_cd === '0' || genData.status_cd === 0 || !ewbNo) {
       const msg =
         genData.error?.message ||
         genData.status_desc ||
@@ -4645,33 +4707,10 @@ app.get('/api/ewaybill/reports/recent', async (req, res) => {
       (await canAccessModule(req, 'billing', 'view'));
     if (!allowed) return res.status(403).json({ error: 'Access denied.' });
     const days = parseInt(req.query.days) || 7;
-    const email = process.env.WHITEBOOKS_EMAIL?.trim();
-    const username = process.env.WHITEBOOKS_USERNAME?.trim();
-    const password = process.env.WHITEBOOKS_PASSWORD?.trim();
-    const gstin = process.env.WHITEBOOKS_GSTIN?.trim();
-    const clientId = process.env.WHITEBOOKS_CLIENT_ID?.trim();
-    const clientSecret = process.env.WHITEBOOKS_CLIENT_SECRET?.trim();
-
-    if (!email || !username || !password || !gstin) {
-      return res.status(400).json({ error: "Whitebooks credentials not configured in .env" });
-    }
-
-    // 1. Authenticate with Whitebooks
-    const authUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/authenticate?email=${encodeURIComponent(email)}&username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`;
-    const authResponse = await fetch(authUrl, {
-      method: "GET",
-      headers: { "Content-Type": "application/json", "client_id": clientId, "client_secret": clientSecret, "gstin": gstin, "ip_address": "127.0.0.1" }
-    });
-    
-    const authData = await authResponse.json();
-    if (!authResponse.ok || authData.status_cd === "0") {
-       return res.status(500).json({ error: "Whitebooks Auth Failed", details: authData });
-    }
-    
-    const token = authData.authtoken || authData.data?.authtoken || authData.AuthToken || "";
-    
-    if (!token) {
-      return res.status(500).json({ error: "Whitebooks API did not return an AuthToken", details: authData });
+    const { email } = getWhitebooksConfig();
+    const session = await ensureWhitebooksSession();
+    if (!session.ok) {
+      return res.status(502).json({ error: session.message, details: session.details });
     }
 
     // 2. Fetch past N days concurrently via Promise.allSettled
@@ -4684,20 +4723,10 @@ app.get('/api/ewaybill/reports/recent', async (req, res) => {
       const yyyy = dateObj.getFullYear();
       const dateStr = `${dd}/${mm}/${yyyy}`;
 
-      const ewayUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/ewayapi/GetEwayBillsByDate?date=${dateStr}`;
+      const ewayUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/ewayapi/getewaybillsfortransporter?email=${encodeURIComponent(email)}&date=${encodeURIComponent(dateStr)}`;
       try {
-        const ewayResp = await fetch(ewayUrl, {
-          method: "GET",
-          headers: { 
-            "Content-Type": "application/json", 
-            "client_id": clientId, 
-            "client_secret": clientSecret, 
-            "gstin": gstin, 
-            "authtoken": token 
-          }
-        });
-        const ewayData = await ewayResp.json();
-        if (ewayData.status_cd === "1") {
+        const { response: ewayResp, data: ewayData } = await whitebooksRequest(ewayUrl, { method: 'GET' });
+        if (ewayResp.ok && (ewayData.status_cd === '1' || ewayData.status_cd === 1)) {
           return { success: true, date: dateStr, data: ewayData.data };
         } else {
           return { success: false, date: dateStr, error: ewayData.error || ewayData };
