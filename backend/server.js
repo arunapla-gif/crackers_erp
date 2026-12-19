@@ -989,23 +989,240 @@ app.post('/api/invoices', async (req, res) => {
   }
 });
 
-// E-Way Bill Generation via GSTZen
+const GST_STATE_CODES = {
+  'jammu and kashmir': 1, 'himachal pradesh': 2, 'punjab': 3, 'chandigarh': 4,
+  'uttarakhand': 5, 'haryana': 6, 'delhi': 7, 'rajasthan': 8, 'uttar pradesh': 9,
+  'bihar': 10, 'sikkim': 11, 'arunachal pradesh': 12, 'nagaland': 13, 'manipur': 14,
+  'mizoram': 15, 'tripura': 16, 'meghalaya': 17, 'assam': 18, 'west bengal': 19,
+  'jharkhand': 20, 'odisha': 21, 'chhattisgarh': 22, 'madhya pradesh': 23,
+  'gujarat': 24, 'dadra and nagar haveli and daman and diu': 26, 'maharashtra': 27,
+  'karnataka': 29, 'goa': 30, 'lakshadweep': 31, 'kerala': 32, 'tamil nadu': 33,
+  'puducherry': 34, 'andaman and nicobar islands': 35, 'telangana': 36, 'andhra pradesh': 37,
+  'ladakh': 38
+};
+
+function resolveStateCode(gstin, stateName) {
+  const cleanG = String(gstin || '').trim().toUpperCase();
+  if (cleanG.length >= 2 && /^\d{2}/.test(cleanG)) {
+    return parseInt(cleanG.slice(0, 2), 10);
+  }
+  const key = String(stateName || '').trim().toLowerCase();
+  return GST_STATE_CODES[key] || 33;
+}
+
+function formatDdMmYyyy(dateVal) {
+  const d = dateVal ? new Date(dateVal) : new Date();
+  const dd = String(d.getUTCDate()).padStart(2, '0');
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = d.getUTCFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+// E-Way Bill Generation via Whitebooks v1.03
 app.post('/api/invoices/:number/ewaybill', async (req, res) => {
   try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const allowed =
+      (await canAccessModule(req, 'billing', 'add')) ||
+      (await canAccessModule(req, 'billing', 'edit'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const mode = String(req.body?.mode || 'FULL').trim().toUpperCase();
     const invoice = await prisma.invoice.findUnique({
       where: { number: req.params.number },
       include: { items: true, companyProfile: true }
     });
-
     if (!invoice) return res.status(404).json({ error: 'Invoice not found' });
 
-    // TODO: Implement Whitebooks E-Way Bill generation using the credentials
-    // from process.env (WHITEBOOKS_USERNAME, WHITEBOOKS_PASSWORD, etc.)
-    
-    return res.status(501).json({ error: 'E-Way Bill generation via Whitebooks API is pending implementation.' });
+    const email = process.env.WHITEBOOKS_EMAIL?.trim();
+    const username = process.env.WHITEBOOKS_USERNAME?.trim();
+    const password = process.env.WHITEBOOKS_PASSWORD?.trim();
+    const wbGstin = process.env.WHITEBOOKS_GSTIN?.trim().toUpperCase();
+    const clientId = process.env.WHITEBOOKS_CLIENT_ID?.trim();
+    const clientSecret = process.env.WHITEBOOKS_CLIENT_SECRET?.trim();
+    if (!email || !username || !password || !wbGstin || !clientId || !clientSecret) {
+      return res.status(400).json({ error: 'Whitebooks E-Way Bill credentials are not configured.' });
+    }
 
+    const fromProf = invoice.companyProfile;
+    const fromGstin = String(fromProf?.gstin || wbGstin).trim().toUpperCase();
+    if (fromGstin !== wbGstin) {
+      return res.status(400).json({
+        error: `E-Way Bill API is configured for ${wbGstin}, not ${fromGstin}.`
+      });
+    }
+
+    const customer = invoice.customer
+      ? await prisma.customer.findFirst({
+          where: { name: { equals: invoice.customer, mode: 'insensitive' } }
+        })
+      : null;
+
+    const toGstin = String(customer?.gstin || 'URP').trim().toUpperCase() || 'URP';
+    const fromPin = parseInt(String(fromProf?.pincode || '').replace(/\D/g, ''), 10);
+    const toPin = parseInt(String(customer?.pincode || '').replace(/\D/g, ''), 10);
+    if (!Number.isFinite(fromPin) || String(fromPin).length !== 6) {
+      return res.status(400).json({ error: 'Company Profile 6-digit pincode is required for E-Way Bill.' });
+    }
+    if (!Number.isFinite(toPin) || String(toPin).length !== 6) {
+      return res.status(400).json({ error: `Customer "${invoice.customer || ''}" 6-digit pincode is required in Customer Master for E-Way Bill.` });
+    }
+
+    const cleanVehicle = String(invoice.vehicleNo || '').replace(/\s+/g, '').toUpperCase();
+    const transDist = parseInt(invoice.distance || 0, 10) || 0;
+    if (mode !== 'PART_A' && !cleanVehicle) {
+      return res.status(400).json({ error: 'Vehicle No is required for Full E-Way Bill (or choose Part-A).' });
+    }
+
+    let transporterId = String(invoice.transporterId || '').trim().toUpperCase();
+    let transporterName = '';
+    if (transporterId && /^\d+$/.test(transporterId)) {
+      const tr = await prisma.transporter.findUnique({ where: { id: parseInt(transporterId, 10) } });
+      if (tr) {
+        transporterId = String(tr.gstin || '').trim().toUpperCase();
+        transporterName = tr.name || '';
+      }
+    }
+
+    const fromStateCode = resolveStateCode(fromGstin, fromProf?.state);
+    const toStateCode = resolveStateCode(toGstin === 'URP' ? '' : toGstin, invoice.state || customer?.state);
+    const isIntra = fromStateCode === toStateCode;
+
+    const itemList = (invoice.items || []).map((it) => {
+      const qty = Math.max(1, parseInt(it.qty || 1, 10));
+      const taxable = Number(parseFloat(it.total || 0).toFixed(2));
+      const taxPct = Number(parseFloat(it.tax || 18).toFixed(2));
+      return {
+        productName: String(it.product || 'Fireworks').slice(0, 100),
+        productDesc: String(it.product || 'Fireworks').slice(0, 100),
+        hsnCode: parseInt(String(it.hsn || '3604').replace(/\D/g, ''), 10) || 3604,
+        quantity: qty,
+        qtyUnit: 'BOX',
+        cgstRate: isIntra ? Number((taxPct / 2).toFixed(2)) : 0,
+        sgstRate: isIntra ? Number((taxPct / 2).toFixed(2)) : 0,
+        igstRate: isIntra ? 0 : taxPct,
+        cessRate: 0,
+        cessNonadvol: 0,
+        taxableAmount: taxable
+      };
+    });
+
+    if (itemList.length === 0) {
+      return res.status(400).json({ error: 'Invoice must have at least 1 item to generate an E-Way Bill.' });
+    }
+
+    const ewbPayload = {
+      supplyType: 'O',
+      subSupplyType: '1',
+      docType: 'INV',
+      docNo: invoice.number,
+      docDate: formatDdMmYyyy(invoice.date),
+      fromGstin,
+      fromTrdName: String(fromProf?.name || '').slice(0, 100),
+      fromAddr1: String(invoice.dispatchAddress || fromProf?.address || 'Factory').slice(0, 120),
+      fromAddr2: String(fromProf?.city || '').slice(0, 120),
+      fromPlace: String(fromProf?.city || 'Sivakasi').slice(0, 50),
+      fromPincode: fromPin,
+      actFromStateCode: fromStateCode,
+      fromStateCode,
+      toGstin,
+      toTrdName: String(customer?.name || invoice.customer || 'Customer').slice(0, 100),
+      toAddr1: String(invoice.customerAddress || customer?.address || 'Address').slice(0, 120),
+      toAddr2: String(customer?.city || '').slice(0, 120),
+      toPlace: String(customer?.city || invoice.state || 'City').slice(0, 50),
+      toPincode: toPin,
+      actToStateCode: toStateCode,
+      toStateCode,
+      transactionType: 1,
+      otherValue: 0,
+      totalValue: Number(parseFloat(invoice.subtotal || 0).toFixed(2)),
+      cgstValue: Number(parseFloat(invoice.cgst || 0).toFixed(2)),
+      sgstValue: Number(parseFloat(invoice.sgst || 0).toFixed(2)),
+      igstValue: Number(parseFloat(invoice.igst || 0).toFixed(2)),
+      cessValue: 0,
+      cessNonAdvolValue: 0,
+      totInvValue: Number(parseFloat(invoice.grand_total || 0).toFixed(2)),
+      transporterId: transporterId.length === 15 ? transporterId : '',
+      transporterName,
+      transDocNo: '',
+      transMode: '1',
+      transDistance: String(transDist),
+      transDocDate: formatDdMmYyyy(invoice.date),
+      vehicleNo: mode === 'PART_A' ? '' : cleanVehicle,
+      vehicleType: 'R',
+      itemList
+    };
+
+    const authUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/authenticate?email=${encodeURIComponent(email)}&username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`;
+    const authResponse = await fetch(authUrl, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        client_id: clientId,
+        client_secret: clientSecret,
+        gstin: wbGstin,
+        ip_address: '127.0.0.1'
+      }
+    });
+    const authData = await authResponse.json();
+    const token = authData.authtoken || authData.data?.authtoken || authData.AuthToken || '';
+    if (!authResponse.ok || authData.status_cd === '0' || !token) {
+      return res.status(502).json({ error: 'Whitebooks Auth Failed', details: authData });
+    }
+
+    const genUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/ewayapi/genewaybill?email=${encodeURIComponent(email)}`;
+    const genResp = await fetch(genUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        client_id: clientId,
+        client_secret: clientSecret,
+        gstin: wbGstin,
+        authtoken: token,
+        ip_address: '127.0.0.1'
+      },
+      body: JSON.stringify(ewbPayload)
+    });
+    const genData = await genResp.json();
+    const ewbNo = String(
+      genData.ewayBillNo || genData.data?.ewayBillNo || genData.EwbNo || ''
+    ).trim();
+
+    if (!genResp.ok || genData.status_cd === '0' || !ewbNo) {
+      const msg =
+        genData.error?.message ||
+        genData.status_desc ||
+        genData.message ||
+        'Whitebooks E-Way Bill generation failed.';
+      return res.status(400).json({ error: msg, details: genData });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.invoice.update({
+        where: { id: invoice.id },
+        data: { ewayBillNo: ewbNo }
+      });
+      await writeAuditLog(tx, req, {
+        module: 'Billing',
+        action: 'EWAY_BILL',
+        recordId: invoice.id,
+        targetDate: invoice.date,
+        summary: `Generated E-Way Bill ${ewbNo} (${mode}) for ${invoice.number}`,
+        afterData: { invoiceNo: invoice.number, ewayBillNo: ewbNo, mode }
+      });
+    });
+
+    res.json({
+      ok: true,
+      ewayBillNo: ewbNo,
+      ewayBillDate: genData.ewayBillDate || genData.data?.ewayBillDate || null,
+      validUpto: genData.validUpto || genData.data?.validUpto || null,
+      raw: genData
+    });
   } catch (err) {
-    console.error("E-Way Bill Generation Error:", err.message);
+    console.error('E-Way Bill Generation Error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
