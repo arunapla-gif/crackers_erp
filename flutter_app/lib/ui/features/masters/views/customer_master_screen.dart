@@ -311,7 +311,7 @@ class _CustomerMasterScreenState extends State<CustomerMasterScreen> {
                                 ),
                                 onChanged: (v) => vm.updateField(address: v),
                               ),
-                              if (vm.addresses.length > 1) ...[
+                              if (vm.addresses.isNotEmpty) ...[
                                 const SizedBox(height: 10),
                                 AdditionalAddressesBox(addresses: vm.addresses),
                               ],
@@ -543,9 +543,24 @@ class _CustomerDesktopTable extends StatelessWidget {
             return DataRow(
               cells: [
                 DataCell(
-                  Text(
-                    c.name,
-                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        c.name,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      if (c.addresses.length > 1)
+                        Text(
+                          '+${c.addresses.length - 1} additional GST address${c.addresses.length - 1 > 1 ? 'es' : ''}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: ErpTheme.salesBlue,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 DataCell(Text(c.mobile ?? '-')),

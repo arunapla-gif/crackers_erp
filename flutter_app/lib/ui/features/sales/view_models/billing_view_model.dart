@@ -169,7 +169,7 @@ class BillingViewModel extends ChangeNotifier {
         _adminRepo.fetchCompanyProfiles(),
       ]);
       _products = (results[0] as List<Product>)
-          .where((p) => p.isActive)
+          .where((p) => p.isActive && p.isInv)
           .toList();
       _customers = (results[1] as List<Customer>)
           .where((c) => c.isActive)

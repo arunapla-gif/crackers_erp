@@ -23,7 +23,7 @@ class Product {
   final int id;
   final String code;
   final String name;
-  final String type; // 'INV' | 'EP' | 'WIP' | 'RM'
+  final String type; // 'FG' | 'INV' | 'EP' | 'WIP' | 'RM'
   final String? category;
   final String? subCategory;
   final String hsn;
@@ -38,6 +38,7 @@ class Product {
   final String? factoryAliasName;
 
   bool get isActive => status.toLowerCase() != 'inactive';
+  bool get isFg => type.toUpperCase() == 'FG';
   bool get isInv => type.toUpperCase() == 'INV';
   bool get isEp => type.toUpperCase() == 'EP';
   bool get isWip => type.toUpperCase() == 'WIP';

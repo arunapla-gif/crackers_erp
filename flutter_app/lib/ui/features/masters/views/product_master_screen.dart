@@ -154,23 +154,28 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                                   DropdownButtonFormField<String>(
                                     key: ValueKey('ptype_${vm.type}'),
                                     initialValue: const [
+                                      'FG',
                                       'INV',
                                       'EP',
                                       'WIP',
                                     ].contains(vm.type.toUpperCase())
                                         ? vm.type.toUpperCase()
-                                        : 'INV',
+                                        : 'FG',
                                     decoration: const InputDecoration(
                                       labelText: 'Type',
                                     ),
                                     items: const [
                                       DropdownMenuItem(
-                                        value: 'INV',
-                                        child: Text('Invoice Item (INV)'),
+                                        value: 'FG',
+                                        child: Text('Finished Goods (FG)'),
                                       ),
                                       DropdownMenuItem(
                                         value: 'EP',
-                                        child: Text('Estimate Only (EP)'),
+                                        child: Text('Estimate / Proforma (EP)'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 'INV',
+                                        child: Text('Invoice Only (INV)'),
                                       ),
                                       DropdownMenuItem(
                                         value: 'WIP',
@@ -410,15 +415,22 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                         ),
                         const SizedBox(height: 14),
                         _ProductGroupSection(
-                          title: 'Invoice Items (INV)',
-                          grouped: vm.groupedByType('INV'),
+                          title: 'Finished Goods (FG)',
+                          grouped: vm.groupedByType('FG'),
                           onEdit: _handleEdit,
                           onToggleStatus: vm.toggleStatus,
                         ),
                         const SizedBox(height: 14),
                         _ProductGroupSection(
-                          title: 'Estimate Items (EP)',
+                          title: 'Estimate / Proforma Items (EP)',
                           grouped: vm.groupedByType('EP'),
+                          onEdit: _handleEdit,
+                          onToggleStatus: vm.toggleStatus,
+                        ),
+                        const SizedBox(height: 14),
+                        _ProductGroupSection(
+                          title: 'Invoice Only (INV)',
+                          grouped: vm.groupedByType('INV'),
                           onEdit: _handleEdit,
                           onToggleStatus: vm.toggleStatus,
                         ),

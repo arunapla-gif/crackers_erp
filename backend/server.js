@@ -2853,7 +2853,7 @@ app.get('/api/history/transfers', async (req, res) => {
         include: { items: true }
       }),
       prisma.product.findMany({
-        where: { type: 'INV' },
+        where: { type: 'FG' },
         select: { id: true, rate: true }
       })
     ]);
@@ -4389,7 +4389,7 @@ app.get('/api/gstin/:gstin', async (req, res) => {
             legalName: info.lgnm,
             tradeName: info.tradeNam || info.lgnm,
             address: `${primaryAddress.bno || ''} ${primaryAddress.st || ''} ${primaryAddress.loc || ''}`.trim(),
-            city: primaryAddress.dst || primaryAddress.loc || '',
+            city: primaryAddress.loc || primaryAddress.city || primaryAddress.dst || '',
             district: primaryAddress.dst || '',
             state: info.pradr?.addr?.stcd || '',
             pincode: primaryAddress.pncd || '',
@@ -4972,7 +4972,7 @@ app.get('/api/sales-orders/:id/fulfillment', async (req, res) => {
     const prodByName = new Map(products.map((p) => [String(p.name).trim().toLowerCase(), p]));
     const invByName = new Map(
       products
-        .filter((p) => String(p.type || '').toUpperCase() === 'INV')
+        .filter((p) => String(p.type || '').toUpperCase() === 'FG')
         .map((p) => [String(p.name).trim().toLowerCase(), p])
     );
     const stockMap = new Map();
@@ -5226,7 +5226,7 @@ app.get('/api/packing/summary', async (req, res) => {
 
     const [products, godowns, ledger, recentEntries, tapePool] = await Promise.all([
       prisma.product.findMany({
-        where: { type: 'INV', status: 'Active' },
+        where: { type: 'FG', status: 'Active' },
         include: {
           factoryAlias: { select: { id: true, code: true, name: true, subCategory: true } },
           packingBalance: true
@@ -5792,7 +5792,7 @@ app.get('/api/factory-dispatches', async (req, res) => {
       }),
       prisma.vehicle.findMany({ orderBy: { no: 'asc' } }),
       prisma.product.findMany({
-        where: { type: 'INV', status: 'Active' },
+        where: { type: 'FG', status: 'Active' },
         select: { id: true, code: true, name: true, subCategory: true, boxesPerCase: true }
       }),
       prisma.stockLedger.findMany({ where: { qty: { gt: 0 } } })

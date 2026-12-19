@@ -23,7 +23,7 @@ class ProductMasterViewModel extends ChangeNotifier {
   String _name = '';
   String _category = '';
   String _subCategory = '';
-  String _type = 'INV';
+  String _type = 'FG';
   String _hsn = '3604';
   String _tax = '18.00';
   String _rate = '0.00';
@@ -189,7 +189,7 @@ class ProductMasterViewModel extends ChangeNotifier {
     _name = '';
     _category = '';
     _subCategory = '';
-    _type = 'INV';
+    _type = 'FG';
     _hsn = '3604';
     _tax = '18.00';
     _rate = '0.00';
@@ -203,7 +203,7 @@ class ProductMasterViewModel extends ChangeNotifier {
     _successMessage = null;
     notifyListeners();
     try {
-      _code = await _masterRepo.fetchNextProductCode(type: 'INV');
+      _code = await _masterRepo.fetchNextProductCode(type: 'FG');
     } catch (_) {
       _code = '';
     }
@@ -301,7 +301,7 @@ class ProductMasterViewModel extends ChangeNotifier {
     _name = '';
     _category = '';
     _subCategory = '';
-    _type = 'INV';
+    _type = 'FG';
     _hsn = '3604';
     _tax = '18.00';
     _rate = '0.00';
