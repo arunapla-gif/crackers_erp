@@ -266,6 +266,53 @@ class _BillingScreenState extends State<BillingScreen> {
                 ? null
                 : () => vm.selectGatewayProfile(null),
           ),
+          if (selectedProf != null &&
+              selectedProf.allDispatchAddresses.length > 1) ...[
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: selectedProf.allDispatchAddresses.any(
+                      (o) => o.address == vm.header.dispatchAddress)
+                  ? vm.header.dispatchAddress
+                  : selectedProf.allDispatchAddresses.first.address,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Dispatch From Address',
+              ),
+              items: selectedProf.allDispatchAddresses
+                  .map(
+                    (opt) => DropdownMenuItem<String>(
+                      value: opt.address,
+                      child: Text(
+                        '${opt.label}: ${opt.address}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (val) {
+                if (val != null) vm.selectDispatchAddress(val);
+              },
+            ),
+          ],
+          if (vm.isTaxOnlySettlement) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: Text(
+                'Tax-Only Settlement (TRANS): Customer pays GST only (₹${vm.totals.tax.toStringAsFixed(2)})',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF92400E),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           SearchablePickerField<Customer>(
             label: 'Customer',

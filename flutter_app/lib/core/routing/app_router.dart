@@ -63,11 +63,13 @@ import 'package:crackers_erp/ui/features/production/views/factory_dispatch_scree
 import 'package:crackers_erp/ui/features/production/views/packing_screen.dart';
 import 'package:crackers_erp/ui/features/sales/view_models/billing_history_view_model.dart';
 import 'package:crackers_erp/ui/features/sales/view_models/billing_view_model.dart';
+import 'package:crackers_erp/ui/features/sales/view_models/itc_consolidation_view_model.dart';
 import 'package:crackers_erp/ui/features/sales/view_models/pending_orders_view_model.dart';
 import 'package:crackers_erp/ui/features/sales/view_models/sales_order_view_model.dart';
 import 'package:crackers_erp/ui/features/sales/views/billing_history_screen.dart';
 import 'package:crackers_erp/ui/features/sales/views/billing_screen.dart';
 import 'package:crackers_erp/ui/features/sales/views/invoice_print_screen.dart';
+import 'package:crackers_erp/ui/features/sales/views/itc_consolidation_screen.dart';
 import 'package:crackers_erp/ui/features/sales/views/pending_orders_screen.dart';
 import 'package:crackers_erp/ui/features/sales/views/sales_order_screen.dart';
 
@@ -97,6 +99,7 @@ class AppRouter {
     required this.inventoryHistoryViewModel,
     this.factoryExpensesViewModel,
     this.customerLedgerViewModel,
+    this.itcConsolidationViewModel,
     required this.payrollViewModel,
     required this.companyProfileViewModel,
     required this.userMasterViewModel,
@@ -168,6 +171,13 @@ class AppRouter {
                 billingViewModel: billingViewModel,
               ),
             ),
+            if (itcConsolidationViewModel != null)
+              GoRoute(
+                path: '/itc-consolidation',
+                builder: (context, state) => ItcConsolidationScreen(
+                  viewModel: itcConsolidationViewModel!,
+                ),
+              ),
             GoRoute(
               path: '/sales-order',
               builder: (context, state) => SalesOrderScreen(
@@ -369,6 +379,7 @@ class AppRouter {
   final BillingRepository billingRepository;
   final MasterRepository masterRepository;
   final BillingViewModel billingViewModel;
+  final ItcConsolidationViewModel? itcConsolidationViewModel;
   final SalesOrderViewModel salesOrderViewModel;
   final PendingOrdersViewModel pendingOrdersViewModel;
   final BillingHistoryViewModel billingHistoryViewModel;
@@ -427,7 +438,9 @@ class AppRouter {
     // STAFF RBAC checks
     if (loc == '/') return true;
     if (loc.startsWith('/billing-history')) return user.canView('reports');
-    if (loc.startsWith('/billing') || loc.startsWith('/print/invoice')) {
+    if (loc.startsWith('/billing') ||
+        loc.startsWith('/print/invoice') ||
+        loc.startsWith('/itc-consolidation')) {
       return user.canView('billing');
     }
     if (loc.startsWith('/customers')) return user.canView('customers');

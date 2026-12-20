@@ -47,6 +47,7 @@ import 'ui/features/production/view_models/packing_view_model.dart';
 import 'ui/features/sales/view_models/billing_history_view_model.dart';
 import 'ui/features/sales/view_models/billing_view_model.dart';
 import 'ui/features/sales/view_models/customer_ledger_view_model.dart';
+import 'ui/features/sales/view_models/itc_consolidation_view_model.dart';
 import 'ui/features/sales/view_models/pending_orders_view_model.dart';
 import 'ui/features/sales/view_models/sales_order_view_model.dart';
 
@@ -99,6 +100,9 @@ Future<void> main() async {
   );
   final billingHistoryViewModel = BillingHistoryViewModel(
     billingRepository: billingRepository,
+  );
+  final itcConsolidationViewModel = ItcConsolidationViewModel(
+    apiClient: apiClient,
   );
   final customerMasterViewModel = CustomerMasterViewModel(
     masterRepository: masterRepository,
@@ -250,6 +254,7 @@ Future<void> main() async {
     inventoryHistoryViewModel: inventoryHistoryViewModel,
     factoryExpensesViewModel: factoryExpensesViewModel,
     customerLedgerViewModel: customerLedgerViewModel,
+    itcConsolidationViewModel: itcConsolidationViewModel,
     payrollViewModel: payrollViewModel,
     companyProfileViewModel: companyProfileViewModel,
     userMasterViewModel: userMasterViewModel,

@@ -470,6 +470,26 @@ Future<Uint8List> buildInvoicePdf(
                             'We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.',
                             style: const pw.TextStyle(fontSize: 8.5),
                           ),
+                          if ((invoice.notes ?? '').trim().isNotEmpty) ...[
+                            pw.SizedBox(height: 5),
+                            pw.Text(
+                              'Ref: ${invoice.notes!.trim()}',
+                              style: pw.TextStyle(
+                                fontSize: 8.5,
+                                fontWeight: pw.FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                          if (invoice.isTaxOnly) ...[
+                            pw.SizedBox(height: 4),
+                            pw.Text(
+                              'Tax-Only Settlement (TRANS): GST Payable INR ${invoice.tax.toStringAsFixed(2)}',
+                              style: pw.TextStyle(
+                                fontSize: 8.5,
+                                fontWeight: pw.FontWeight.bold,
+                              ),
+                            ),
+                          ],
                           pw.SizedBox(height: 10),
                           pw.Text(
                             'SUBJECT TO SIVAKASI JURISDICTION',

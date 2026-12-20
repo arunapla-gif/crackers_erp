@@ -3,11 +3,11 @@ const MANIFEST = 'flutter-app-manifest';
 const TEMP = 'flutter-temp-cache';
 const CACHE_NAME = 'flutter-app-cache';
 
-const RESOURCES = {"flutter_bootstrap.js": "8117defaeeafc44ede7fc2548ef7db10",
+const RESOURCES = {"flutter_bootstrap.js": "1bb36c5ad723dcfeb45398445cdb68f6",
 "version.json": "9d4422a624e0a6aac63691e9f2a8ad95",
 "index.html": "3cec188acf015e6bb1abcd58717a166c",
 "/": "3cec188acf015e6bb1abcd58717a166c",
-"main.dart.js": "e7bc79221b565c9f42faf02079a95d23",
+"main.dart.js": "1813ca4ca385071c842bb17db7c35274",
 "flutter.js": "24bc71911b75b5f8135c949e27a2984e",
 "favicon.png": "5dcef449791fa27946b3d35ad8803796",
 "icons/Icon-192.png": "ac9a721a12bbc803b44f645561ecb1e1",
@@ -22,7 +22,7 @@ const RESOURCES = {"flutter_bootstrap.js": "8117defaeeafc44ede7fc2548ef7db10",
 "assets/shaders/ink_sparkle.frag": "ecc85a2e95f5e9f53123dcaf8cb9b6ce",
 "assets/shaders/stretch_effect.frag": "40d68efbbf360632f614c731219e95f0",
 "assets/AssetManifest.bin": "7c3da5f1a08135c44fa05af91ae0a28d",
-"assets/fonts/MaterialIcons-Regular.otf": "412fb6f244c8a31368bc4b53ffee2569",
+"assets/fonts/MaterialIcons-Regular.otf": "bbfe44d782616d11b76e4c121abd42e3",
 "assets/assets/fonts/NotoSansTamil-Bold.ttf": "9fed0a8514c632efb62f1c4d0d457286",
 "assets/assets/fonts/NotoSansTamil-Regular.ttf": "13071c57e821b63efdfdb2405c650387",
 "canvaskit/skwasm.js": "8060d46e9a4901ca9991edd3a26be4f0",

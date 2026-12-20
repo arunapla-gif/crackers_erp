@@ -342,6 +342,9 @@ class InvoiceRecord {
     this.transporterId,
     this.ewayBillNo,
     this.dispatchAddress,
+    this.settlementMode = 'FULL',
+    this.isMonthEndConsolidation = false,
+    this.notes,
     required this.subtotal,
     required this.cgst,
     required this.sgst,
@@ -366,6 +369,9 @@ class InvoiceRecord {
   final String? transporterId;
   final String? ewayBillNo;
   final String? dispatchAddress;
+  final String settlementMode;
+  final bool isMonthEndConsolidation;
+  final String? notes;
   final double subtotal;
   final double cgst;
   final double sgst;
@@ -378,6 +384,10 @@ class InvoiceRecord {
   final CompanyProfile? companyProfile;
 
   bool get isEstimateOrProforma => tax == 0 && cgst == 0 && sgst == 0 && igst == 0;
+
+  bool get isTaxOnly =>
+      settlementMode.toUpperCase() == 'TAX_ONLY' ||
+      (series ?? '').toUpperCase().startsWith('TRANS/');
 
   String get isoDate => toIsoCalendarDate(date);
 
@@ -422,6 +432,9 @@ class InvoiceRecord {
       transporterId: parseOptionalString(json['transporterId']),
       ewayBillNo: parseOptionalString(json['ewayBillNo']),
       dispatchAddress: parseOptionalString(json['dispatchAddress']),
+      settlementMode: parseOptionalString(json['settlementMode']) ?? 'FULL',
+      isMonthEndConsolidation: json['isMonthEndConsolidation'] == true,
+      notes: parseOptionalString(json['notes']),
       subtotal: parseDouble(json['subtotal']),
       cgst: parseDouble(json['cgst']),
       sgst: parseDouble(json['sgst']),

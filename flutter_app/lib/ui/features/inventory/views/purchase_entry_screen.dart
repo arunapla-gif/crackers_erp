@@ -386,6 +386,69 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
                                         ),
                                       ),
                                     ),
+                                    const SizedBox(height: 12),
+                                    Wrap(
+                                      spacing: 12,
+                                      runSpacing: 12,
+                                      children: [
+                                        SizedBox(
+                                          width: 240,
+                                          child: DropdownButtonFormField<int?>(
+                                            initialValue: vm.companyProfileId,
+                                            isExpanded: true,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Purchased By Entity',
+                                              isDense: true,
+                                            ),
+                                            items: const [
+                                              DropdownMenuItem<int?>(
+                                                value: null,
+                                                child: Text('General / Unspecified'),
+                                              ),
+                                              DropdownMenuItem<int?>(
+                                                value: 1,
+                                                child: Text('ARUNACHALAM AGENCY (AA)'),
+                                              ),
+                                              DropdownMenuItem<int?>(
+                                                value: 2,
+                                                child: Text('Kaleeswari Enterprises (KE)'),
+                                              ),
+                                              DropdownMenuItem<int?>(
+                                                value: 3,
+                                                child: Text('SREEHA FIRE WORKS (SF)'),
+                                              ),
+                                            ],
+                                            onChanged: vm.setCompanyProfileId,
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: 260,
+                                          child: DropdownButtonFormField<String?>(
+                                            initialValue: vm.itcPoolTag,
+                                            isExpanded: true,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Month-End ITC Pool Tag',
+                                              isDense: true,
+                                            ),
+                                            items: const [
+                                              DropdownMenuItem<String?>(
+                                                value: null,
+                                                child: Text('None (Standard Purchase)'),
+                                              ),
+                                              DropdownMenuItem<String?>(
+                                                value: 'KE_RAW_CHEMICAL',
+                                                child: Text('KE Raw Chemical (ITC Pool)'),
+                                              ),
+                                              DropdownMenuItem<String?>(
+                                                value: 'AA_PACKING_SREEHA',
+                                                child: Text('AA Packing for Sreeha (ITC Pool)'),
+                                              ),
+                                            ],
+                                            onChanged: vm.setItcPoolTag,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ],
                                 ),
                               ),

@@ -1015,6 +1015,47 @@ class FakeApiClient implements ApiClient {
   }
 
   @override
+  Future<Map<String, dynamic>> getEwayBillMonitor({
+    int days = 15,
+    int? companyProfileId,
+  }) async => <String, dynamic>{
+    'days': days,
+    'configuredWbGstin': '33AAUFA0456C1ZR',
+    'portalSyncNote': 'Test monitor',
+    'companies': const <dynamic>[],
+    'buckets': const <String, dynamic>{
+      'mismatchAlerts': <dynamic>[],
+      'dm24hWatch': <dynamic>[],
+      'partAAtGodown': <dynamic>[],
+      'expiredAndRetaken': <dynamic>[],
+      'monthlySummary': <dynamic>[],
+    },
+  };
+
+  @override
+  Future<Map<String, dynamic>> cancelEwayBill(
+    Map<String, dynamic> payload,
+  ) async => <String, dynamic>{
+    'success': true,
+    'ewbNo': '${payload['ewbNo'] ?? ''}',
+    'message': 'Cancelled in test',
+  };
+
+  @override
+  Future<Map<String, dynamic>> updateEwayBillVehicle(
+    Map<String, dynamic> payload,
+  ) async => <String, dynamic>{
+    'success': true,
+    'ewbNo': '${payload['ewbNo'] ?? ''}',
+    'vehicleNo': '${payload['vehicleNo'] ?? ''}',
+    'message': 'Vehicle updated in test',
+  };
+
+  @override
+  Future<Map<String, dynamic>> generateDummyMovementEwayBill(int id) async =>
+      <String, dynamic>{'success': true, 'ewbNo': '331900000001'};
+
+  @override
   Future<List<dynamic>> getInvoiceHistory() async => invoicesData;
 
   @override
@@ -2103,4 +2144,66 @@ class FakeApiClient implements ApiClient {
     factoryDispatchesData.removeAt(idx);
     return {'reversedId': id, 'challanNo': rec['challanNo']};
   }
+
+  @override
+  Future<List<dynamic>> getDummyMovements({
+    String? month,
+    int? companyProfileId,
+  }) async => const [];
+
+  @override
+  Future<Map<String, dynamic>> createDummyMovement(
+    Map<String, dynamic> payload,
+  ) async => {'id': 1, ...payload};
+
+  @override
+  Future<Map<String, dynamic>> cancelSoftDeleteDummyMovement(int id) async => {
+    'id': id,
+    'ewbStatus': 'CANCELLED_24H',
+    'isDeleted': true,
+  };
+
+  @override
+  Future<Map<String, dynamic>> getItcPreview({String? month}) async => <String, dynamic>{
+    'month': month ?? '2026-12',
+    'entities': const <String, dynamic>{},
+    'pool': const <String, dynamic>{
+      'keTaxable': 0,
+      'keGst': 0,
+      'keGross': 0,
+      'aaTaxable': 0,
+      'aaGst': 0,
+      'aaGross': 0,
+      'poolTaxableValue': 0,
+      'poolItcAmount': 0,
+      'poolGrossTotal': 0,
+      'purchaseCount': 0,
+    },
+    'sreehaDummySummary': const <String, dynamic>{
+      'totalCount': 0,
+      'activeCount': 0,
+      'cancelled24hCount': 0,
+      'softDeletedCount': 0,
+      'linkedCount': 0,
+      'unlinkedCount': 0,
+    },
+  };
+
+  @override
+  Future<Map<String, dynamic>> generateItcConsolidation(
+    Map<String, dynamic> payload,
+  ) async => <String, dynamic>{'batchId': 'TEST-BATCH', 'invoices': const <dynamic>[]};
+
+  @override
+  Future<Map<String, dynamic>> getItcReconciliation({String? month}) async => <String, dynamic>{
+    'month': month ?? '2026-12',
+    'movements': const <dynamic>[],
+    'monthEndInvoices': const <dynamic>[],
+    'reconciliation': const <String, dynamic>{
+      'availablePoolItc': 0,
+      'consolidatedInputItcToSreeha': 0,
+      'transferredOutputGstFromSreeha': 0,
+      'netGstImpactInSreeha': 0,
+    },
+  };
 }

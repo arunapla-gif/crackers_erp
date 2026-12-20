@@ -64,6 +64,15 @@ abstract class ApiClient {
   Future<Map<String, dynamic>> saveInvoice(Map<String, dynamic> payload);
   Future<Map<String, dynamic>> generateEwayBill(String number, String mode);
   Future<Map<String, dynamic>> getRecentEwayBills({int days = 7});
+  Future<Map<String, dynamic>> getEwayBillMonitor({
+    int days = 15,
+    int? companyProfileId,
+  });
+  Future<Map<String, dynamic>> cancelEwayBill(Map<String, dynamic> payload);
+  Future<Map<String, dynamic>> updateEwayBillVehicle(
+    Map<String, dynamic> payload,
+  );
+  Future<Map<String, dynamic>> generateDummyMovementEwayBill(int id);
   Future<List<dynamic>> getInvoiceHistory();
 
   // GSTIN & Pincode Lookups
@@ -180,6 +189,14 @@ abstract class ApiClient {
   Future<List<dynamic>> getLegacyWorkentries();
   Future<List<dynamic>> getLegacyWorkentryParticulars(int workId);
   Future<List<dynamic>> getLegacyPayrollProducts();
+
+  // Three-Entity ITC & Dummy Transit (DM / RG)
+  Future<List<dynamic>> getDummyMovements({String? month, int? companyProfileId});
+  Future<Map<String, dynamic>> createDummyMovement(Map<String, dynamic> payload);
+  Future<Map<String, dynamic>> cancelSoftDeleteDummyMovement(int id);
+  Future<Map<String, dynamic>> getItcPreview({String? month});
+  Future<Map<String, dynamic>> generateItcConsolidation(Map<String, dynamic> payload);
+  Future<Map<String, dynamic>> getItcReconciliation({String? month});
 }
 
 class HttpApiClient implements ApiClient {
@@ -592,6 +609,56 @@ class HttpApiClient implements ApiClient {
       method: 'GET',
       path: '/ewaybill/reports/recent',
       queryParameters: {'days': '$days'},
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> getEwayBillMonitor({
+    int days = 15,
+    int? companyProfileId,
+  }) async {
+    final res = await _send(
+      method: 'GET',
+      path: '/ewaybill/monitor',
+      queryParameters: {
+        'days': '$days',
+        if (companyProfileId != null) 'companyProfileId': '$companyProfileId',
+      },
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> cancelEwayBill(
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await _send(
+      method: 'POST',
+      path: '/ewaybill/cancel',
+      body: payload,
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> updateEwayBillVehicle(
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await _send(
+      method: 'POST',
+      path: '/ewaybill/update-vehicle',
+      body: payload,
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> generateDummyMovementEwayBill(int id) async {
+    final res = await _send(
+      method: 'POST',
+      path: '/dummy-movements/$id/ewaybill',
+      body: const {},
     );
     return _asMap(res);
   }
@@ -1255,5 +1322,75 @@ class HttpApiClient implements ApiClient {
   Future<List<dynamic>> getLegacyPayrollProducts() async {
     final res = await _send(method: 'GET', path: '/legacy/payroll-products');
     return _asList(res);
+  }
+
+  @override
+  Future<List<dynamic>> getDummyMovements({
+    String? month,
+    int? companyProfileId,
+  }) async {
+    final params = <String, String>{};
+    if (month != null && month.isNotEmpty) params['month'] = month;
+    if (companyProfileId != null) {
+      params['companyProfileId'] = companyProfileId.toString();
+    }
+    final qs = params.isEmpty ? '' : '?${Uri(queryParameters: params).query}';
+    final res = await _send(method: 'GET', path: '/dummy-movements$qs');
+    return _asList(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> createDummyMovement(
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await _send(
+      method: 'POST',
+      path: '/dummy-movements',
+      body: payload,
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> cancelSoftDeleteDummyMovement(int id) async {
+    final res = await _send(
+      method: 'POST',
+      path: '/dummy-movements/$id/cancel-soft-delete',
+      body: const {},
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> getItcPreview({String? month}) async {
+    final qs = month != null && month.isNotEmpty
+        ? '?${Uri(queryParameters: {'month': month}).query}'
+        : '';
+    final res = await _send(method: 'GET', path: '/itc-consolidation/preview$qs');
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> generateItcConsolidation(
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await _send(
+      method: 'POST',
+      path: '/itc-consolidation/generate',
+      body: payload,
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> getItcReconciliation({String? month}) async {
+    final qs = month != null && month.isNotEmpty
+        ? '?${Uri(queryParameters: {'month': month}).query}'
+        : '';
+    final res = await _send(
+      method: 'GET',
+      path: '/itc-consolidation/reconciliation$qs',
+    );
+    return _asMap(res);
   }
 }

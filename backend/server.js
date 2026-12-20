@@ -9,6 +9,8 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 require('dotenv').config();
 const { createPresignedGetUrl } = require('./s3_signer');
+const itcConsolidation = require('./services/itc_consolidation');
+const ewayMonitor = require('./services/eway_monitor');
 
 const app = express();
 const prisma = new PrismaClient();
@@ -887,7 +889,7 @@ app.post('/api/invoices', async (req, res) => {
   if (isSupervisorUser(req)) {
     return res.status(403).json({ error: 'Access denied.' });
   }
-  const { isEdit, series, number, date, customer, customerAddress, state, vehicleNo, distance, transporterId, ewayBillNo, companyProfileId, dispatchAddress, subtotal, cgst, sgst, igst, tax, grand_total, items, charges, repId } = req.body;
+  const { isEdit, series, number, date, customer, customerAddress, state, vehicleNo, distance, transporterId, ewayBillNo, companyProfileId, dispatchAddress, settlementMode, isMonthEndConsolidation, consolidationBatchId, notes, subtotal, cgst, sgst, igst, tax, grand_total, items, charges, repId } = req.body;
   try {
     const cleanNumber = String(number || '').trim();
     if (!cleanNumber) {
@@ -905,8 +907,16 @@ app.post('/api/invoices', async (req, res) => {
     const invoice = await prisma.$transaction(async (tx) => {
       const isNew = !existingInv;
       
+      const resolvedSettlementMode = settlementMode
+        ? String(settlementMode).trim().toUpperCase()
+        : (String(series || '').toUpperCase().startsWith('TRANS/') ? 'TAX_ONLY' : 'FULL');
       const dataObj = { 
-        series, date: new Date(date), customer, customerAddress, state, vehicleNo, distance: distance ? parseInt(distance) : null, transporterId, ewayBillNo, companyProfileId: companyProfileId ? parseInt(companyProfileId) : null, dispatchAddress, subtotal, cgst, sgst, igst, tax, grand_total,
+        series, date: new Date(date), customer, customerAddress, state, vehicleNo, distance: distance ? parseInt(distance) : null, transporterId, ewayBillNo, companyProfileId: companyProfileId ? parseInt(companyProfileId) : null, dispatchAddress,
+        settlementMode: resolvedSettlementMode,
+        isMonthEndConsolidation: Boolean(isMonthEndConsolidation),
+        consolidationBatchId: consolidationBatchId || null,
+        notes: notes || null,
+        subtotal, cgst, sgst, igst, tax, grand_total,
         repId: repId ? parseInt(repId) : null
       };
 
@@ -1262,9 +1272,20 @@ app.post('/api/invoices/:number/ewaybill', async (req, res) => {
     }
 
     await prisma.$transaction(async (tx) => {
+      const existingHistory = Array.isArray(invoice.ewayBillHistory)
+        ? [...invoice.ewayBillHistory]
+        : [];
+      if (invoice.ewayBillNo && invoice.ewayBillNo !== ewbNo) {
+        existingHistory.push({
+          ewbNo: invoice.ewayBillNo,
+          replacedAt: new Date().toISOString(),
+          replacedBy: ewbNo,
+          reason: 'Re-taken / Updated E-Way Bill'
+        });
+      }
       await tx.invoice.update({
         where: { id: invoice.id },
-        data: { ewayBillNo: ewbNo }
+        data: { ewayBillNo: ewbNo, ewayBillHistory: existingHistory }
       });
       await writeAuditLog(tx, req, {
         module: 'Billing',
@@ -1615,7 +1636,7 @@ function getPurchaseLineNetCost(item) {
 }
 
 app.post('/api/purchases', async (req, res) => {
-  const { id, number, date, supplier, billNo, qty, subtotal, tax, cgst, sgst, igst, discount, roundOff, value, items, status } = req.body;
+  const { id, number, date, supplier, billNo, qty, subtotal, tax, cgst, sgst, igst, discount, roundOff, value, items, status, companyProfileId, itcPoolTag } = req.body;
   const cleanRoundOff = Number(parseFloat(roundOff || 0).toFixed(2)) || 0;
   const currentStatus = status || 'Active';
   const parsedId = id ? parseInt(id, 10) : 0;
@@ -1715,7 +1736,9 @@ app.post('/api/purchases', async (req, res) => {
               discount,
               roundOff: cleanRoundOff,
               value,
-              status: currentStatus
+              status: currentStatus,
+              companyProfileId: companyProfileId ? parseInt(companyProfileId, 10) : null,
+              itcPoolTag: itcPoolTag || null
             }
           })
         : await (async () => {
@@ -1735,7 +1758,9 @@ app.post('/api/purchases', async (req, res) => {
                 discount,
                 roundOff: cleanRoundOff,
                 value,
-                status: currentStatus
+                status: currentStatus,
+                companyProfileId: companyProfileId ? parseInt(companyProfileId, 10) : null,
+                itcPoolTag: itcPoolTag || null
               }
             });
             const seqNumber = `PUR-${String(created.id).padStart(4, '0')}`;
@@ -2455,7 +2480,7 @@ app.get('/api/customer-ledger', async (req, res) => {
       (await canAccessModule(req, 'customers', 'view'));
     if (!allowed) return res.status(403).json({ error: 'Access denied.' });
 
-    const [customers, dispatches, payments] = await Promise.all([
+    const [customers, dispatches, payments, taxOnlyInvoices] = await Promise.all([
       prisma.customer.findMany({
         where: { status: 'Active' },
         orderBy: { name: 'asc' },
@@ -2478,6 +2503,11 @@ app.get('/api/customer-ledger', async (req, res) => {
         orderBy: [{ date: 'desc' }, { id: 'desc' }],
         include: { customer: { select: { id: true, name: true, city: true } } },
         take: 100
+      }),
+      prisma.invoice.findMany({
+        where: { settlementMode: 'TAX_ONLY', tax: { gt: 0 } },
+        orderBy: [{ date: 'desc' }, { id: 'desc' }],
+        select: { id: true, number: true, date: true, customer: true, tax: true }
       })
     ]);
 
@@ -2486,6 +2516,9 @@ app.get('/api/customer-ledger', async (req, res) => {
     const countMap = new Map();
     const lastDispMap = new Map();
     const lastPayMap = new Map();
+    const custIdByName = new Map(
+      customers.map((c) => [c.name.trim().toLowerCase(), c.id])
+    );
 
     for (const d of dispatches) {
       if (!d.customerId) continue;
@@ -2493,6 +2526,14 @@ app.get('/api/customer-ledger', async (req, res) => {
       estMap.set(cid, (estMap.get(cid) || 0) + Number(d.estimateTotal || 0));
       countMap.set(cid, (countMap.get(cid) || 0) + 1);
       if (!lastDispMap.has(cid)) lastDispMap.set(cid, d.date);
+    }
+
+    for (const inv of taxOnlyInvoices) {
+      const cid = custIdByName.get(String(inv.customer || '').trim().toLowerCase());
+      if (!cid) continue;
+      estMap.set(cid, (estMap.get(cid) || 0) + Number(inv.tax || 0));
+      countMap.set(cid, (countMap.get(cid) || 0) + 1);
+      if (!lastDispMap.has(cid) && inv.date) lastDispMap.set(cid, inv.date);
     }
 
     for (const p of payments) {
@@ -2572,6 +2613,15 @@ app.get('/api/customer-ledger/:customerId', async (req, res) => {
 
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
+    const taxOnlyInvoices = await prisma.invoice.findMany({
+      where: {
+        settlementMode: 'TAX_ONLY',
+        tax: { gt: 0 },
+        customer: { equals: customer.name, mode: 'insensitive' }
+      },
+      orderBy: [{ date: 'asc' }, { id: 'asc' }]
+    });
+
     const entries = [
       ...dispatches.map((d) => ({
         entryType: 'ESTIMATE',
@@ -2583,6 +2633,17 @@ app.get('/api/customer-ledger/:customerId', async (req, res) => {
         credit: 0,
         mode: d.transporterName || 'Dispatch',
         notes: `${d.totalCartons} cases${d.lrNumber ? ` • LR: ${d.lrNumber}` : ''}`
+      })),
+      ...taxOnlyInvoices.map((inv) => ({
+        entryType: 'TRANS_TAX',
+        id: inv.id,
+        refNo: inv.number,
+        challanNo: inv.series || 'TRANS',
+        date: inv.date || inv.createdAt,
+        debit: Number(inv.tax || 0),
+        credit: 0,
+        mode: 'TRANS (Tax-Only)',
+        notes: `GST Payable Only (Inv Total ₹${Number(inv.grand_total || 0).toFixed(2)})`
       })),
       ...payments.map((p) => ({
         entryType: 'PAYMENT',
@@ -4768,6 +4829,370 @@ app.get('/api/ewaybill/reports/recent', async (req, res) => {
   }
 });
 
+app.get('/api/ewaybill/monitor', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const allowed =
+      (await canAccessModule(req, 'reports', 'view')) ||
+      (await canAccessModule(req, 'billing', 'view'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const days = Math.min(30, Math.max(1, parseInt(req.query.days, 10) || 15));
+    const companyProfileId = req.query.companyProfileId
+      ? parseInt(req.query.companyProfileId, 10)
+      : null;
+
+    const { email, gstin: wbGstin } = getWhitebooksConfig();
+    let portalDayResults = [];
+    let portalSyncNote = 'Portal sync skipped (Whitebooks not configured).';
+
+    if (email && wbGstin) {
+      const session = await ensureWhitebooksSession();
+      if (session.ok) {
+        const dayIndices = Array.from({ length: Math.min(days, 15) }, (_, i) => i);
+        const settled = await Promise.allSettled(
+          dayIndices.map(async (i) => {
+            const d = new Date();
+            d.setDate(d.getDate() - i);
+            const dateStr = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+            const ewayUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/ewayapi/getewaybillsbydate?email=${encodeURIComponent(email)}&date=${encodeURIComponent(dateStr)}`;
+            const { response: ewayResp, data: ewayData } = await whitebooksRequest(ewayUrl, { method: 'GET' });
+            if (ewayResp.ok && (ewayData.status_cd === '1' || ewayData.status_cd === 1)) {
+              return { date: dateStr, data: ewayData.data };
+            }
+            return { date: dateStr, data: [] };
+          })
+        );
+        portalDayResults = settled
+          .filter((s) => s.status === 'fulfilled')
+          .map((s) => s.value);
+        portalSyncNote = `Synced ${portalDayResults.length} days from Whitebooks for ${wbGstin}.`;
+      } else {
+        portalSyncNote = `Whitebooks session unavailable: ${session.message}`;
+      }
+    }
+
+    const monitor = await ewayMonitor.buildEwayBillMonitor(prisma, {
+      days,
+      companyProfileId,
+      portalDayResults,
+      configuredWbGstin: wbGstin || '',
+    });
+
+    res.json({ ...monitor, portalSyncNote });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/ewaybill/cancel', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const allowed =
+      (await canAccessModule(req, 'billing', 'edit')) ||
+      (await canAccessModule(req, 'billing', 'add'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const cleanEwb = String(req.body?.ewbNo || '').replace(/\D/g, '');
+    if (!cleanEwb || cleanEwb.length < 10) {
+      return res.status(400).json({ error: 'Valid numeric 12-digit E-Way Bill No is required.' });
+    }
+    const cancelRsnCode = parseInt(req.body?.cancelRsnCode || 2, 10) || 2;
+    const cancelRmrk = String(req.body?.cancelRmrk || 'Cancelled via Crackers ERP').slice(0, 100);
+    const dummyMovementId = req.body?.dummyMovementId ? parseInt(req.body.dummyMovementId, 10) : null;
+    const invoiceNo = req.body?.invoiceNo ? String(req.body.invoiceNo).trim() : null;
+
+    const { email, gstin: wbGstin } = getWhitebooksConfig();
+    if (!email || !wbGstin) {
+      return res.status(400).json({ error: 'Whitebooks E-Way Bill credentials are not configured.' });
+    }
+    const session = await ensureWhitebooksSession();
+    if (!session.ok) {
+      return res.status(502).json({ error: session.message, details: session.details });
+    }
+
+    const canUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/ewayapi/canewb?email=${encodeURIComponent(email)}`;
+    const { response: canResp, data: canData } = await whitebooksRequest(canUrl, {
+      method: 'POST',
+      body: {
+        ewbNo: Number(cleanEwb),
+        cancelRsnCode,
+        cancelRmrk,
+      },
+    });
+
+    if (!canResp.ok || canData.status_cd === '0' || canData.status_cd === 0) {
+      const msg =
+        canData.error?.message ||
+        canData.status_desc ||
+        canData.message ||
+        'NIC / Whitebooks E-Way Bill cancellation failed.';
+      return res.status(400).json({ error: msg, details: canData });
+    }
+
+    const now = new Date();
+    await prisma.$transaction(async (tx) => {
+      if (dummyMovementId) {
+        await tx.dummyTransitMovement.updateMany({
+          where: { id: dummyMovementId },
+          data: {
+            ewbStatus: 'CANCELLED_24H',
+            cancelledAt: now,
+            isDeleted: true,
+            deletedAt: now,
+          },
+        });
+      } else {
+        await tx.dummyTransitMovement.updateMany({
+          where: { ewbPartANo: cleanEwb },
+          data: {
+            ewbStatus: 'CANCELLED_24H',
+            cancelledAt: now,
+            isDeleted: true,
+            deletedAt: now,
+          },
+        });
+      }
+
+      const matchingInvoice = invoiceNo
+        ? await tx.invoice.findUnique({ where: { number: invoiceNo } })
+        : await tx.invoice.findFirst({ where: { ewayBillNo: cleanEwb } });
+
+      if (matchingInvoice) {
+        const hist = Array.isArray(matchingInvoice.ewayBillHistory)
+          ? [...matchingInvoice.ewayBillHistory]
+          : [];
+        hist.push({
+          ewbNo: cleanEwb,
+          cancelledAt: now.toISOString(),
+          status: 'CANCELLED',
+          reason: cancelRmrk,
+        });
+        await tx.invoice.update({
+          where: { id: matchingInvoice.id },
+          data: { ewayBillNo: null, ewayBillHistory: hist },
+        });
+      }
+
+      await writeAuditLog(tx, req, {
+        module: 'Billing',
+        action: 'EWAY_BILL_CANCEL',
+        recordId: matchingInvoice?.id || dummyMovementId || 0,
+        targetDate: now,
+        summary: `Cancelled E-Way Bill ${cleanEwb} on NIC Portal (${cancelRmrk})`,
+        afterData: { ewbNo: cleanEwb, cancelRsnCode, cancelRmrk },
+      });
+    });
+
+    res.json({
+      success: true,
+      ewbNo: cleanEwb,
+      message: `E-Way Bill ${cleanEwb} cancelled on NIC Portal.`,
+      portalResponse: canData,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/ewaybill/update-vehicle', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const allowed =
+      (await canAccessModule(req, 'billing', 'edit')) ||
+      (await canAccessModule(req, 'billing', 'add'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const cleanEwb = String(req.body?.ewbNo || '').replace(/\D/g, '');
+    const cleanVehicle = String(req.body?.vehicleNo || '').replace(/\s+/g, '').toUpperCase();
+    const invoiceNo = req.body?.invoiceNo ? String(req.body.invoiceNo).trim() : null;
+    const fromPlace = String(req.body?.fromPlace || 'Sivakasi').trim();
+    const reasonRem = String(req.body?.reasonRem || 'Vehicle assigned at godown').slice(0, 100);
+
+    if (!cleanEwb || cleanEwb.length < 10) {
+      return res.status(400).json({ error: 'Valid E-Way Bill No is required.' });
+    }
+    if (!cleanVehicle) {
+      return res.status(400).json({ error: 'Vehicle No is required.' });
+    }
+
+    const { email, gstin: wbGstin } = getWhitebooksConfig();
+    if (!email || !wbGstin) {
+      return res.status(400).json({ error: 'Whitebooks E-Way Bill credentials are not configured.' });
+    }
+    const session = await ensureWhitebooksSession();
+    if (!session.ok) {
+      return res.status(502).json({ error: session.message, details: session.details });
+    }
+
+    const vehUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/ewayapi/vehewb?email=${encodeURIComponent(email)}`;
+    const { response: vehResp, data: vehData } = await whitebooksRequest(vehUrl, {
+      method: 'POST',
+      body: {
+        ewbNo: Number(cleanEwb),
+        vehicleNo: cleanVehicle,
+        fromPlace,
+        fromState: 33,
+        reasonCode: '1',
+        reasonRem,
+        transMode: '1',
+        vehicleType: 'R',
+      },
+    });
+
+    if (!vehResp.ok || vehData.status_cd === '0' || vehData.status_cd === 0) {
+      const msg =
+        vehData.error?.message ||
+        vehData.status_desc ||
+        vehData.message ||
+        'NIC / Whitebooks Part-B vehicle update failed.';
+      return res.status(400).json({ error: msg, details: vehData });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const inv = invoiceNo
+        ? await tx.invoice.findUnique({ where: { number: invoiceNo } })
+        : await tx.invoice.findFirst({ where: { ewayBillNo: cleanEwb } });
+      if (inv) {
+        await tx.invoice.update({
+          where: { id: inv.id },
+          data: { vehicleNo: cleanVehicle },
+        });
+      }
+      await writeAuditLog(tx, req, {
+        module: 'Billing',
+        action: 'EWAY_BILL_PART_B',
+        recordId: inv?.id || 0,
+        targetDate: new Date(),
+        summary: `Updated Part-B Vehicle ${cleanVehicle} on EWB ${cleanEwb}`,
+        afterData: { ewbNo: cleanEwb, vehicleNo: cleanVehicle, invoiceNo },
+      });
+    });
+
+    res.json({
+      success: true,
+      ewbNo: cleanEwb,
+      vehicleNo: cleanVehicle,
+      message: `Part-B updated with vehicle ${cleanVehicle} for EWB ${cleanEwb}.`,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/dummy-movements/:id/ewaybill', async (req, res) => {
+  try {
+    const allowed = await canAccessModule(req, 'billing', 'edit');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const id = parseInt(req.params.id, 10);
+    const dm = await prisma.dummyTransitMovement.findUnique({
+      where: { id },
+      include: { companyProfile: true },
+    });
+    if (!dm) return res.status(404).json({ error: 'Dummy movement not found.' });
+
+    const { email, gstin: wbGstin } = getWhitebooksConfig();
+    if (!email || !wbGstin) {
+      return res.status(400).json({ error: 'Whitebooks E-Way Bill credentials are not configured.' });
+    }
+    const fromGstin = String(dm.companyProfile?.gstin || '').trim().toUpperCase();
+    if (fromGstin !== wbGstin) {
+      return res.status(400).json({
+        error: `E-Way Bill API is configured for ${wbGstin}, not ${fromGstin}. Configure ${dm.companyProfile?.name || fromGstin} credentials first.`,
+      });
+    }
+
+    const session = await ensureWhitebooksSession();
+    if (!session.ok) {
+      return res.status(502).json({ error: session.message, details: session.details });
+    }
+
+    const toEntityUpper = String(dm.toEntity || 'AA').toUpperCase();
+    const toProf = await prisma.companyProfile.findFirst({
+      where: {
+        gstin: toEntityUpper === 'SF' ? '33AEZFS6488M1ZR' : (toEntityUpper === 'KE' ? '33BIQPA6659A1ZF' : '33AAUFA0456C1ZR'),
+      },
+    });
+    const fromPin = parseInt(String(dm.companyProfile?.pincode || '626123').replace(/\D/g, ''), 10) || 626123;
+    const toPin = parseInt(String(toProf?.pincode || '626123').replace(/\D/g, ''), 10) || 626123;
+    const val = Math.max(1, Number(dm.estimatedValue || 1));
+    const d = new Date(dm.dispatchDate || new Date());
+    const docDate = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+
+    const genUrl = `https://api.whitebooks.in/ewaybillapi/v1.03/ewayapi/generateewaybill?email=${encodeURIComponent(email)}`;
+    const { response: genResp, data: genData } = await whitebooksRequest(genUrl, {
+      method: 'POST',
+      body: {
+        supplyType: 'O',
+        subSupplyType: '1',
+        docType: 'INV',
+        docNo: dm.seriesNo,
+        docDate,
+        fromGstin,
+        fromTrdName: dm.companyProfile?.name || fromGstin,
+        fromAddr1: dm.dispatchAddress || dm.companyProfile?.address || 'Sivakasi',
+        fromPlace: dm.companyProfile?.city || 'Sivakasi',
+        fromPincode: fromPin,
+        actFromStateCode: 33,
+        fromStateCode: 33,
+        toGstin: String(toProf?.gstin || '33AAUFA0456C1ZR').toUpperCase(),
+        toTrdName: toProf?.name || toEntityUpper,
+        toAddr1: dm.shipToAddress || toProf?.address || 'Sivakasi',
+        toPlace: toProf?.city || 'Sivakasi',
+        toPincode: toPin,
+        actToStateCode: 33,
+        toStateCode: 33,
+        transactionType: 1,
+        totalValue: val,
+        cgstValue: 0,
+        sgstValue: 0,
+        igstValue: 0,
+        cessValue: 0,
+        totInvValue: val,
+        transMode: '1',
+        transDistance: '0',
+        vehicleType: 'R',
+        itemList: [
+          {
+            productName: String(dm.itemSummary || 'Fireworks').slice(0, 100),
+            productDesc: String(dm.itemSummary || 'Fireworks').slice(0, 100),
+            hsnCode: 36041000,
+            quantity: 1,
+            qtyUnit: 'BOX',
+            taxableAmount: val,
+            cgstRate: 0,
+            sgstRate: 0,
+            igstRate: 0,
+          },
+        ],
+      },
+    });
+
+    const ewbNo = String(
+      genData.ewayBillNo || genData.data?.ewayBillNo || genData.EwbNo || ''
+    ).trim();
+    if (!genResp.ok || genData.status_cd === '0' || genData.status_cd === 0 || !ewbNo) {
+      const msg = genData.error?.message || genData.status_desc || genData.message || 'Whitebooks Part-A generation failed.';
+      return res.status(400).json({ error: msg, details: genData });
+    }
+
+    const updated = await prisma.dummyTransitMovement.update({
+      where: { id: dm.id },
+      data: { ewbPartANo: ewbNo, ewbStatus: 'ACTIVE' },
+    });
+    res.json({ success: true, ewbNo, movement: updated });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Rep Dashboard Route
 app.get('/api/rep/dashboard', async (req, res) => {
   try {
@@ -6511,6 +6936,80 @@ if (hasWebBundle) {
     return res.sendFile(indexHtmlPath);
   });
 }
+
+// ==========================================
+// THREE-ENTITY ITC & DUMMY TRANSIT (DM / RG)
+// ==========================================
+
+app.get('/api/dummy-movements', async (req, res) => {
+  try {
+    const allowed = await canAccessModule(req, 'billing', 'view');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+    const rows = await itcConsolidation.listDummyMovements(prisma, {
+      month: req.query.month,
+      companyProfileId: req.query.companyProfileId,
+      includeDeleted: req.query.includeDeleted !== 'false',
+    });
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/dummy-movements', async (req, res) => {
+  try {
+    const allowed = await canAccessModule(req, 'billing', 'add');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+    const created = await itcConsolidation.createDummyMovement(prisma, req.body || {});
+    res.status(201).json(created);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/dummy-movements/:id/cancel-soft-delete', async (req, res) => {
+  try {
+    const allowed = await canAccessModule(req, 'billing', 'edit');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+    const updated = await itcConsolidation.cancelAndSoftDeleteDummyMovement(prisma, req.params.id);
+    res.json(updated);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/itc-consolidation/preview', async (req, res) => {
+  try {
+    const allowed = await canAccessModule(req, 'billing', 'view');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+    const data = await itcConsolidation.computeItcPool(prisma, req.query.month);
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/itc-consolidation/generate', async (req, res) => {
+  try {
+    const allowed = await canAccessModule(req, 'billing', 'add');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+    const result = await itcConsolidation.generateItcConsolidation(prisma, req.body || {});
+    res.status(201).json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/itc-consolidation/reconciliation', async (req, res) => {
+  try {
+    const allowed = await canAccessModule(req, 'billing', 'view');
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+    const data = await itcConsolidation.getItcReconciliation(prisma, req.query.month);
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 const PORT = process.env.PORT || 5001;
 const server = app.listen(PORT, () => {

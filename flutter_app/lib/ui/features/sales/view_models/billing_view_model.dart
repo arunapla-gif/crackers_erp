@@ -94,6 +94,9 @@ class BillingViewModel extends ChangeNotifier {
     return prof.seriesForDocType(_docType);
   }
 
+  bool get isTaxOnlySettlement =>
+      _header.series.trim().toUpperCase().startsWith('TRANS/');
+
   Customer? get selectedCustomer {
     final name = _header.customer.trim();
     if (name.isEmpty) return null;
@@ -242,6 +245,12 @@ class BillingViewModel extends ChangeNotifier {
 
   void closeGateway() {
     _isGatewayOpen = false;
+    notifyListeners();
+  }
+
+  void selectDispatchAddress(String address) {
+    _header = _header.copyWith(dispatchAddress: address);
+    _persistDraft();
     notifyListeners();
   }
 
@@ -635,6 +644,7 @@ class BillingViewModel extends ChangeNotifier {
         'ewayBillNo': _header.ewayBillNo,
         'companyProfileId': _header.companyProfileId,
         'dispatchAddress': _header.dispatchAddress,
+        'settlementMode': isTaxOnlySettlement ? 'TAX_ONLY' : 'FULL',
         'state': _billState,
         'subtotal': _totals.subtotal,
         'cgst': _totals.cgst,

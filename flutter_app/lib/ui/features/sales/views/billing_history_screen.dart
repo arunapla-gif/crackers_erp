@@ -212,13 +212,45 @@ class _BillingHistoryScreenState extends State<BillingHistoryScreen> {
                                             ],
                                           ),
                                         ),
-                                        Text(
-                                          formatInr(item.grandTotal),
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w900,
-                                            fontSize: 15,
-                                            color: ErpTheme.hrPurple,
-                                          ),
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
+                                          children: [
+                                            Text(
+                                              formatInr(item.grandTotal),
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 15,
+                                                color: ErpTheme.hrPurple,
+                                              ),
+                                            ),
+                                            if (item.isTaxOnly)
+                                              Container(
+                                                margin: const EdgeInsets.only(
+                                                  top: 3,
+                                                ),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(
+                                                    0xFFFEF3C7,
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(4),
+                                                ),
+                                                child: Text(
+                                                  'TRANS • GST Payable: ${formatInr(item.tax)}',
+                                                  style: const TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: Color(0xFF92400E),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
                                         ),
                                         const SizedBox(width: 10),
                                         if (widget.billingViewModel != null) ...[

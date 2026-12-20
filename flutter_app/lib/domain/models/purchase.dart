@@ -157,6 +157,8 @@ class PurchaseRecord {
     this.roundOff = 0,
     required this.value,
     required this.status,
+    this.companyProfileId,
+    this.itcPoolTag,
     this.inwardTripId,
     this.inwardTripNumber,
     required this.items,
@@ -177,6 +179,8 @@ class PurchaseRecord {
   final double roundOff;
   final double value;
   final String status;
+  final int? companyProfileId;
+  final String? itcPoolTag;
   final int? inwardTripId;
   final String? inwardTripNumber;
   final List<PurchaseItemEntry> items;
@@ -210,6 +214,10 @@ class PurchaseRecord {
       roundOff: parseDouble(json['roundOff']),
       value: parseDouble(json['value']),
       status: parseOptionalString(json['status']) ?? 'Active',
+      companyProfileId: json['companyProfileId'] == null
+          ? null
+          : parseInt(json['companyProfileId']),
+      itcPoolTag: parseOptionalString(json['itcPoolTag']),
       inwardTripId: json['inwardTripId'] == null
           ? null
           : parseInt(json['inwardTripId']),

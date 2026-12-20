@@ -137,16 +137,22 @@ model Invoice {
   distance         Int?
   transporterId    String?
   ewayBillNo       String?
-  dispatchAddress  String?
-  subtotal         Decimal?        @db.Decimal(12, 2)
-  cgst             Decimal?        @db.Decimal(12, 2)
-  sgst             Decimal?        @db.Decimal(12, 2)
-  igst             Decimal?        @db.Decimal(12, 2)
-  tax              Decimal?        @db.Decimal(12, 2)
-  grand_total      Decimal?        @db.Decimal(12, 2)
-  items            InvoiceItem[]
-  charges          InvoiceCharge[]
-  companyProfileId Int?
+  ewayBillHistory  Json?           @default("[]")
+  dispatchAddress         String?
+  settlementMode          String          @default("FULL") // 'FULL' | 'TAX_ONLY'
+  isMonthEndConsolidation Boolean         @default(false)
+  consolidationBatchId    String?
+  notes                   String?
+  subtotal                Decimal?        @db.Decimal(12, 2)
+  cgst                    Decimal?        @db.Decimal(12, 2)
+  sgst                    Decimal?        @db.Decimal(12, 2)
+  igst                    Decimal?        @db.Decimal(12, 2)
+  tax                     Decimal?        @db.Decimal(12, 2)
+  grand_total             Decimal?        @db.Decimal(12, 2)
+  items                   InvoiceItem[]
+  charges                 InvoiceCharge[]
+  linkedDummyMovements    DummyTransitMovement[] @relation("LinkedMonthEndInvoice")
+  companyProfileId        Int?
   companyProfile   CompanyProfile? @relation(fields: [companyProfileId], references: [id])
   repId            Int?
   rep              User?           @relation("RepInvoices", fields: [repId], references: [id])
@@ -223,8 +229,10 @@ model Purchase {
   discount     Decimal        @default(0.00) @db.Decimal(12, 2)
   roundOff     Decimal        @default(0.00) @db.Decimal(10, 2)
   value        Decimal        @default(0.00) @db.Decimal(12, 2)
-  status       String         @default("Active")
-  inwardTripId Int?
+  status           String          @default("Active")
+  companyProfileId Int?
+  itcPoolTag       String?         // 'KE_RAW_CHEMICAL' | 'AA_PACKING_SREEHA' | null
+  inwardTripId     Int?
   inwardTrip   InwardTrip?    @relation(fields: [inwardTripId], references: [id], onDelete: SetNull)
   items        PurchaseItem[]
   createdAt    DateTime       @default(now())
@@ -534,9 +542,40 @@ model CompanyProfile {
   status        String          @default("Active")
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
-  invoices      Invoice[]
-  billingSeries BillingSeries[]
+  invoices       Invoice[]
+  billingSeries  BillingSeries[]
+  dummyMovements DummyTransitMovement[]
 
+  @@schema("crackers")
+}
+
+model DummyTransitMovement {
+  id                        Int            @id @default(autoincrement())
+  companyProfileId          Int
+  companyProfile            CompanyProfile @relation(fields: [companyProfileId], references: [id], onDelete: Cascade)
+  fromEntity                String
+  toEntity                  String
+  series                    String
+  seriesNo                  String         @unique
+  dispatchDate              DateTime
+  dispatchAddress           String?
+  shipToAddress             String?
+  itemSummary               String
+  estimatedValue            Decimal        @default(0.00) @db.Decimal(12, 2)
+  ewbPartANo                String?
+  ewbStatus                 String         @default("ACTIVE") // 'ACTIVE' | 'CANCELLED_24H' | 'EXPIRED'
+  cancelledAt               DateTime?
+  isDeleted                 Boolean        @default(false)
+  deletedAt                 DateTime?
+  linkedMonthEndInvoiceId   Int?
+  linkedMonthEndInvoice     Invoice?       @relation("LinkedMonthEndInvoice", fields: [linkedMonthEndInvoiceId], references: [id], onDelete: SetNull)
+  createdAt                 DateTime       @default(now())
+  updatedAt                 DateTime       @updatedAt
+
+  @@index([companyProfileId])
+  @@index([dispatchDate])
+  @@index([ewbStatus])
+  @@index([linkedMonthEndInvoiceId])
   @@schema("crackers")
 }
 

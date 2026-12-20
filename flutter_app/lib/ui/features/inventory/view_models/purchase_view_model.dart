@@ -127,6 +127,8 @@ class PurchaseViewModel extends ChangeNotifier {
   String _supplierState = companyState;
   String _billNo = '';
   double _roundOff = 0.0;
+  int? _companyProfileId;
+  String? _itcPoolTag;
 
   int _nextLocalRowId = 1;
   late List<PurchaseLineDraft> _rows = [_createDefaultRow()];
@@ -256,6 +258,8 @@ class PurchaseViewModel extends ChangeNotifier {
   String get supplierState => _supplierState;
   String get billNo => _billNo;
   double get roundOff => _roundOff;
+  int? get companyProfileId => _companyProfileId;
+  String? get itcPoolTag => _itcPoolTag;
   List<PurchaseLineDraft> get rows => List.unmodifiable(_rows);
 
   bool get isLoading => _isLoading;
@@ -335,6 +339,16 @@ class PurchaseViewModel extends ChangeNotifier {
 
   void setRoundOff(double value) {
     _roundOff = value;
+    _safeNotify();
+  }
+
+  void setCompanyProfileId(int? value) {
+    _companyProfileId = value;
+    _safeNotify();
+  }
+
+  void setItcPoolTag(String? value) {
+    _itcPoolTag = value;
     _safeNotify();
   }
 
@@ -481,6 +495,8 @@ class PurchaseViewModel extends ChangeNotifier {
     _supplierName = purchase.supplier;
     _billNo = purchase.billNo;
     _roundOff = purchase.roundOff;
+    _companyProfileId = purchase.companyProfileId;
+    _itcPoolTag = purchase.itcPoolTag;
 
     Supplier? matched;
     for (final s in _suppliers) {
@@ -560,6 +576,8 @@ class PurchaseViewModel extends ChangeNotifier {
     _supplierState = companyState;
     _billNo = '';
     _roundOff = 0.0;
+    _companyProfileId = null;
+    _itcPoolTag = null;
     _rows = [_createDefaultRow()];
     _errorMessage = null;
     _statusMessage = null;
@@ -608,6 +626,8 @@ class PurchaseViewModel extends ChangeNotifier {
         'date': isoDate,
         'supplier': cleanSupplier,
         'billNo': _billNo.trim(),
+        'companyProfileId': ?_companyProfileId,
+        'itcPoolTag': ?_itcPoolTag,
         'qty': totalQty,
         'subtotal': double.parse(subtotal.toStringAsFixed(2)),
         'discount': double.parse(totalDiscount.toStringAsFixed(2)),
@@ -822,6 +842,8 @@ class PurchaseViewModel extends ChangeNotifier {
     _supplierState = companyState;
     _billNo = '';
     _roundOff = 0.0;
+    _companyProfileId = null;
+    _itcPoolTag = null;
     _rows = [_createDefaultRow()];
     _tripDate = DateTime.now();
     _selectedTripVehicle = null;

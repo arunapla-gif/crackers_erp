@@ -94,6 +94,13 @@ ErpRouteMeta resolveRouteMeta(
   String activeDocType = 'INV',
   String activeDocNumber = 'SGFI-0001',
 }) {
+  if (location.startsWith('/itc-consolidation')) {
+    return const ErpRouteMeta(
+      title: 'ITC & Dummy Transit',
+      badge: '3-ENTITY ITC',
+      section: ErpSection.sales,
+    );
+  }
   if (location.startsWith('/billing-history')) {
     return const ErpRouteMeta(
       title: 'Billing History',
@@ -770,6 +777,14 @@ class _ErpAdminStaffShell extends StatelessWidget {
         title: 'Billing History',
         subtitle: 'View past invoices',
         icon: Icons.history_rounded,
+      ),
+    if (user.canView('billing'))
+      const ErpNavMenuItem(
+        id: 'itc-consolidation',
+        path: '/itc-consolidation',
+        title: 'ITC & Dummy Transit',
+        subtitle: 'DM 24h & Month-End RG',
+        icon: Icons.swap_horiz_rounded,
       ),
     if (user.canView('customers'))
       const ErpNavMenuItem(

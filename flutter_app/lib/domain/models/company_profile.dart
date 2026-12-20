@@ -92,8 +92,41 @@ class CompanyProfile {
     return parts.join(', ');
   }
 
-  List<BillingSeries> seriesForDocType(String docType) =>
-      billingSeries.where((s) => s.docType == docType).toList();
+  List<({String label, String address})> get allDispatchAddresses {
+    final options = <({String label, String address})>[];
+    final primary = fullDispatchAddress.trim();
+    if (primary.isNotEmpty) {
+      options.add((label: 'Primary Address', address: primary));
+    }
+    for (final a in addresses) {
+      final parts = [
+        a.address,
+        a.city,
+        a.district,
+        a.state.isNotEmpty ? a.state : state,
+      ].where((s) => s.trim().isNotEmpty).toList();
+      final pin = a.pincode.trim();
+      final formatted = pin.isNotEmpty && parts.isNotEmpty
+          ? '${parts.join(', ')} - $pin'
+          : parts.join(', ');
+      if (formatted.isNotEmpty) {
+        options.add((
+          label: a.type.trim().isNotEmpty ? a.type.trim() : 'Additional Place',
+          address: formatted,
+        ));
+      }
+    }
+    return options;
+  }
+
+  List<BillingSeries> seriesForDocType(String docType) {
+    if (docType == 'INV') {
+      return billingSeries
+          .where((s) => s.docType == 'INV' || s.docType == 'TRANS')
+          .toList();
+    }
+    return billingSeries.where((s) => s.docType == docType).toList();
+  }
 
   factory CompanyProfile.fromJson(Map<String, dynamic> json) {
     final rawAddrs = json['addresses'];

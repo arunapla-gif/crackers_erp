@@ -47,6 +47,46 @@ class BillingRepository {
     return EwayBillReportResponse.fromJson(raw);
   }
 
+  Future<Map<String, dynamic>> fetchEwayBillMonitor({
+    int days = 15,
+    int? companyProfileId,
+  }) {
+    return _apiClient.getEwayBillMonitor(
+      days: days,
+      companyProfileId: companyProfileId,
+    );
+  }
+
+  Future<Map<String, dynamic>> cancelEwayBill({
+    required String ewbNo,
+    int cancelRsnCode = 2,
+    String cancelRmrk = 'Cancelled via Crackers ERP',
+    int? dummyMovementId,
+    String? invoiceNo,
+  }) {
+    return _apiClient.cancelEwayBill({
+      'ewbNo': ewbNo,
+      'cancelRsnCode': cancelRsnCode,
+      'cancelRmrk': cancelRmrk,
+      'dummyMovementId': ?dummyMovementId,
+      'invoiceNo': ?invoiceNo,
+    });
+  }
+
+  Future<Map<String, dynamic>> updateEwayBillVehicle({
+    required String ewbNo,
+    required String vehicleNo,
+    String fromPlace = 'Sivakasi',
+    String? invoiceNo,
+  }) {
+    return _apiClient.updateEwayBillVehicle({
+      'ewbNo': ewbNo,
+      'vehicleNo': vehicleNo,
+      'fromPlace': fromPlace,
+      'invoiceNo': ?invoiceNo,
+    });
+  }
+
   Map<String, dynamic>? loadDraftCart() => _storage.getBillingCartJson();
 
   Future<void> saveDraftCart(Map<String, dynamic> cartJson) =>
