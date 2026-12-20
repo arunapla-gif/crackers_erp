@@ -23,7 +23,9 @@ class PurchaseEntryScreen extends StatefulWidget {
   State<PurchaseEntryScreen> createState() => _PurchaseEntryScreenState();
 }
 
-class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
+class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
   final TextEditingController _billNoCtrl = TextEditingController();
   final TextEditingController _roundOffCtrl = TextEditingController();
   final TextEditingController _historySearchCtrl = TextEditingController();
@@ -37,6 +39,7 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 2, vsync: this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.viewModel.loadAll();
     });
@@ -44,6 +47,7 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
 
   @override
   void dispose() {
+    _tabController.dispose();
     _billNoCtrl.dispose();
     _roundOffCtrl.dispose();
     _historySearchCtrl.dispose();
@@ -104,16 +108,26 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
     }
   }
 
-  Future<void> _handleSave() async {
+  Future<void> _handleSave({bool jumpToTrip = false}) async {
     final ok = await widget.viewModel.savePurchase();
     if (!mounted) return;
-    if (ok && widget.viewModel.statusMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(widget.viewModel.statusMessage!),
-          backgroundColor: ErpTheme.ordersEmerald,
-        ),
-      );
+    if (ok) {
+      if (jumpToTrip) {
+        final savedId = widget.viewModel.lastSavedPurchaseId;
+        if (savedId != null &&
+            !widget.viewModel.selectedTripPurchaseIds.contains(savedId)) {
+          widget.viewModel.toggleTripPurchase(savedId);
+        }
+        _tabController.animateTo(1);
+      }
+      if (widget.viewModel.statusMessage != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(widget.viewModel.statusMessage!),
+            backgroundColor: ErpTheme.ordersEmerald,
+          ),
+        );
+      }
     }
   }
 
@@ -194,66 +208,73 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
             orElse: () => null,
           );
 
-          return DefaultTabController(
-            length: 2,
-            child: Column(
-              children: [
-                Material(
-                  color: Colors.white,
-                  child: TabBar(
-                    labelColor: ErpTheme.purchasesOrangeDark,
-                    unselectedLabelColor: ErpTheme.slate500,
-                    indicatorColor: ErpTheme.purchasesOrange,
-                    labelStyle: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13,
-                    ),
-                    tabs: [
-                      const Tab(
-                        icon: Icon(Icons.receipt_long_outlined, size: 18),
-                        text: 'Purchase Bill',
-                      ),
-                      Tab(
-                        icon: const Icon(
-                          Icons.local_shipping_outlined,
-                          size: 18,
-                        ),
-                        text: 'Inward Trip (${vm.inwardTrips.length})',
-                      ),
-                    ],
+          return Column(
+            children: [
+              Material(
+                color: Colors.white,
+                child: TabBar(
+                  controller: _tabController,
+                  labelColor: ErpTheme.purchasesOrangeDark,
+                  unselectedLabelColor: ErpTheme.slate500,
+                  indicatorColor: ErpTheme.purchasesOrange,
+                  labelStyle: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
                   ),
+                  tabs: [
+                    const Tab(
+                      icon: Icon(Icons.receipt_long_outlined, size: 18),
+                      text: 'Purchase Bill',
+                    ),
+                    Tab(
+                      icon: const Icon(
+                        Icons.local_shipping_outlined,
+                        size: 18,
+                      ),
+                      text: 'Inward Trip (${vm.inwardTrips.length})',
+                    ),
+                  ],
                 ),
-                Expanded(
-                  child: TabBarView(
-                    children: [
-                      RefreshIndicator(
-                        onRefresh: vm.loadAll,
-                        child: ListView(
-                          controller: _scrollController,
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                          children: [
-                            ErpSectionHeaderBar(
-                              title: vm.isEditing
-                                  ? 'Edit Purchase (${vm.purchaseNumber})'
-                                  : 'Purchase Entry (Inward Stock)',
-                              subtitle:
-                                  'Record raw material purchases directly into godown stock ledger.',
-                              accentColor: ErpTheme.purchasesOrange,
-                              actions: [
-                                if (vm.isEditing)
-                                  OutlinedButton.icon(
-                                    onPressed: vm.cancelEdit,
-                                    icon: const Icon(Icons.close, size: 16),
-                                    label: const Text('Cancel Edit'),
+              ),
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    RefreshIndicator(
+                      onRefresh: vm.loadAll,
+                      child: ListView(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  vm.isEditing
+                                      ? 'Editing ${vm.purchaseNumber}'
+                                      : 'New Purchase (${vm.purchaseNumber})',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: ErpTheme.slate700,
                                   ),
-                                IconButton(
-                                  tooltip: 'Refresh',
-                                  onPressed: vm.isLoading ? null : vm.loadAll,
-                                  icon: const Icon(Icons.refresh_rounded),
                                 ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
+                              ),
+                              if (vm.isEditing)
+                                OutlinedButton.icon(
+                                  onPressed: vm.cancelEdit,
+                                  icon: const Icon(Icons.close, size: 16),
+                                  label: const Text('Cancel Edit'),
+                                ),
+                              const SizedBox(width: 6),
+                              IconButton(
+                                tooltip: 'Refresh',
+                                onPressed: vm.isLoading ? null : vm.loadAll,
+                                icon: const Icon(Icons.refresh_rounded),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
                             if (vm.duplicateBillMatch != null) ...[
                               Container(
                                 padding: const EdgeInsets.symmetric(
@@ -447,6 +468,30 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
                                             onChanged: vm.setItcPoolTag,
                                           ),
                                         ),
+                                        SizedBox(
+                                          width: 240,
+                                          child: DropdownButtonFormField<int?>(
+                                            initialValue: vm.defaultGodownId,
+                                            isExpanded: true,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Default Godown (All Rows)',
+                                              isDense: true,
+                                            ),
+                                            items: [
+                                              const DropdownMenuItem<int?>(
+                                                value: null,
+                                                child: Text('Choose per row'),
+                                              ),
+                                              ...vm.godowns.map(
+                                                (g) => DropdownMenuItem<int?>(
+                                                  value: g.id,
+                                                  child: Text(g.name),
+                                                ),
+                                              ),
+                                            ],
+                                            onChanged: vm.setDefaultGodown,
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ],
@@ -576,8 +621,7 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
                   ),
                 ),
               ],
-            ),
-          );
+            );
         },
       ),
     );
@@ -732,27 +776,56 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: vm.isSaving ? null : _handleSave,
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: ErpTheme.purchasesOrangeDark,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: vm.isSaving ? null : () => _handleSave(),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: ErpTheme.purchasesOrangeDark,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  icon: vm.isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.save_rounded),
+                  label: Text(
+                    vm.isEditing ? 'UPDATE PURCHASE' : 'SAVE & ADD STOCK',
+                    style: const TextStyle(fontWeight: FontWeight.w900),
+                  ),
+                ),
               ),
-            ),
-            icon: vm.isSaving
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.save_rounded),
-            label: Text(
-              vm.isEditing ? 'UPDATE PURCHASE' : 'SAVE & ADD STOCK',
-              style: const TextStyle(fontWeight: FontWeight.w900),
-            ),
+              if (!vm.isEditing) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: vm.isSaving
+                        ? null
+                        : () => _handleSave(jumpToTrip: true),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white70),
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(Icons.local_shipping_outlined),
+                    label: const Text(
+                      'SAVE & ADD TO TRIP',
+                      style: TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
       ),

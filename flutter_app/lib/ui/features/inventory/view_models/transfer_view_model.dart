@@ -174,8 +174,7 @@ class TransferViewModel extends ChangeNotifier {
   double get totalValue => _rows.fold(0.0, (sum, r) => sum + r.value);
 
   static String _generateNumber() {
-    final millis = DateTime.now().millisecondsSinceEpoch.toString();
-    return 'TRF-${millis.substring(millis.length - 4)}';
+    return 'Auto (Next TRF)';
   }
 
   TransferLineDraft _createDefaultRow() {

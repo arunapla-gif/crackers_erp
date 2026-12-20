@@ -129,6 +129,8 @@ class PurchaseViewModel extends ChangeNotifier {
   double _roundOff = 0.0;
   int? _companyProfileId;
   String? _itcPoolTag;
+  int? _defaultGodownId;
+  int? _lastSavedPurchaseId;
 
   int _nextLocalRowId = 1;
   late List<PurchaseLineDraft> _rows = [_createDefaultRow()];
@@ -280,6 +282,8 @@ class PurchaseViewModel extends ChangeNotifier {
   double get roundOff => _roundOff;
   int? get companyProfileId => _companyProfileId;
   String? get itcPoolTag => _itcPoolTag;
+  int? get defaultGodownId => _defaultGodownId;
+  int? get lastSavedPurchaseId => _lastSavedPurchaseId;
   List<PurchaseLineDraft> get rows => List.unmodifiable(_rows);
 
   bool get isLoading => _isLoading;
@@ -305,12 +309,23 @@ class PurchaseViewModel extends ChangeNotifier {
   double get igst => isIntraState ? 0.0 : totalTax;
 
   static String _generateNumber() {
-    final millis = DateTime.now().millisecondsSinceEpoch.toString();
-    return 'PUR-${millis.substring(millis.length - 4)}';
+    return 'Auto (Next PUR)';
+  }
+
+  String _nextSequentialPurchaseNumber() {
+    if (_history.isEmpty) return 'Auto (Next PUR)';
+    var maxId = 0;
+    for (final p in _history) {
+      if (p.id > maxId) maxId = p.id;
+    }
+    return 'PUR-${(maxId + 1).toString().padLeft(4, '0')}';
   }
 
   PurchaseLineDraft _createDefaultRow() {
-    final row = PurchaseLineDraft(localId: _nextLocalRowId++);
+    final row = PurchaseLineDraft(
+      localId: _nextLocalRowId++,
+      godownId: _defaultGodownId,
+    );
     row.recalculate();
     return row;
   }
@@ -339,6 +354,9 @@ class PurchaseViewModel extends ChangeNotifier {
       _vehicles = results[4] as List<Vehicle>;
       _inwardTrips = results[5] as List<InwardTripRecord>;
       _transfers = results[6] as List<StockTransferRecord>;
+      if (!isEditing) {
+        _purchaseNumber = _nextSequentialPurchaseNumber();
+      }
     } on ApiException catch (e) {
       _errorMessage = e.message;
     } catch (_) {
@@ -366,11 +384,26 @@ class PurchaseViewModel extends ChangeNotifier {
 
   void setCompanyProfileId(int? value) {
     _companyProfileId = value;
+    if (value == 2) {
+      _itcPoolTag = 'KE_RAW_CHEMICAL';
+    } else if (value == 3) {
+      _itcPoolTag = null;
+    }
     _safeNotify();
   }
 
   void setItcPoolTag(String? value) {
     _itcPoolTag = value;
+    _safeNotify();
+  }
+
+  void setDefaultGodown(int? godownId) {
+    _defaultGodownId = godownId;
+    if (godownId != null) {
+      for (final r in _rows) {
+        r.godownId = godownId;
+      }
+    }
     _safeNotify();
   }
 
@@ -664,8 +697,10 @@ class PurchaseViewModel extends ChangeNotifier {
 
       final saved = await _inventoryRepository.savePurchase(payload);
       final finalNumber = saved.number.isNotEmpty ? saved.number : savedNum;
-      cancelEdit();
+      _lastSavedPurchaseId = saved.id;
       _history = await _inventoryRepository.fetchPurchaseHistory();
+      cancelEdit();
+      _purchaseNumber = _nextSequentialPurchaseNumber();
       _statusMessage =
           'Purchase $finalNumber ${wasEditing ? 'updated' : 'saved'}! Stock balances updated.';
       return true;
