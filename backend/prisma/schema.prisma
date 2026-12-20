@@ -254,6 +254,7 @@ model InwardTrip {
   totalCharge     Decimal                @default(0.00) @db.Decimal(12, 2)
   remarks         String?
   purchases       Purchase[]
+  transfers       StockTransfer[]
   allocations     InwardTripAllocation[]
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt
@@ -265,7 +266,8 @@ model InwardTripAllocation {
   id             Int        @id @default(autoincrement())
   tripId         Int
   trip           InwardTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
-  purchaseId     Int
+  purchaseId     Int?
+  transferId     Int?
   godownId       Int
   productId      Int?
   product        String
@@ -354,6 +356,8 @@ model StockTransfer {
   qty             Int                 @default(0)
   freightCharge   Decimal             @default(0.00) @db.Decimal(12, 2)
   unloadingCharge Decimal             @default(0.00) @db.Decimal(12, 2)
+  inwardTripId    Int?
+  inwardTrip      InwardTrip?         @relation(fields: [inwardTripId], references: [id], onDelete: SetNull)
   items           StockTransferItem[]
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt

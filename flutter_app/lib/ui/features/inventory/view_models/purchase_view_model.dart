@@ -142,6 +142,8 @@ class PurchaseViewModel extends ChangeNotifier {
   double _unloadingCharge = 0.0;
   String _tripRemarks = '';
   final Set<int> _selectedTripPurchaseIds = <int>{};
+  final Set<int> _selectedTripTransferIds = <int>{};
+  List<StockTransferRecord> _transfers = const [];
   bool _isSavingTrip = false;
   int? _reversingTripId;
 
@@ -173,6 +175,8 @@ class PurchaseViewModel extends ChangeNotifier {
   String get tripRemarks => _tripRemarks;
   Set<int> get selectedTripPurchaseIds =>
       Set.unmodifiable(_selectedTripPurchaseIds);
+  Set<int> get selectedTripTransferIds =>
+      Set.unmodifiable(_selectedTripTransferIds);
   bool get isSavingTrip => _isSavingTrip;
   int? get reversingTripId => _reversingTripId;
   List<VehicleDriver> get tripDrivers =>
@@ -180,6 +184,9 @@ class PurchaseViewModel extends ChangeNotifier {
 
   List<PurchaseRecord> get unlinkedActivePurchases =>
       _history.where((p) => p.isActive && !p.isLinkedToTrip).toList();
+
+  List<StockTransferRecord> get unlinkedTransfers =>
+      _transfers.where((t) => !t.isLinkedToTrip).toList();
 
   double get selectedTripBillsNetTotal {
     double sum = 0;
@@ -190,6 +197,19 @@ class PurchaseViewModel extends ChangeNotifier {
     }
     return sum;
   }
+
+  double get selectedTripTransfersTotalValue {
+    double sum = 0;
+    for (final t in unlinkedTransfers) {
+      if (_selectedTripTransferIds.contains(t.id)) {
+        sum += t.totalValue;
+      }
+    }
+    return sum;
+  }
+
+  double get combinedSelectedLoadValue =>
+      selectedTripBillsNetTotal + selectedTripTransfersTotalValue;
 
   LastPurchaseRateHint? lastPurchaseRateFor(Product product) {
     final cleanSup = _supplierName.trim().toLowerCase();
@@ -308,6 +328,7 @@ class PurchaseViewModel extends ChangeNotifier {
         _inventoryRepository.fetchPurchaseHistory(),
         _masterRepository.fetchVehicles(),
         _inventoryRepository.fetchInwardTrips(),
+        _inventoryRepository.fetchTransferHistory(),
       ]);
 
       final allProducts = results[0] as List<Product>;
@@ -317,6 +338,7 @@ class PurchaseViewModel extends ChangeNotifier {
       _history = results[3] as List<PurchaseRecord>;
       _vehicles = results[4] as List<Vehicle>;
       _inwardTrips = results[5] as List<InwardTripRecord>;
+      _transfers = results[6] as List<StockTransferRecord>;
     } on ApiException catch (e) {
       _errorMessage = e.message;
     } catch (_) {
@@ -738,6 +760,15 @@ class PurchaseViewModel extends ChangeNotifier {
     _safeNotify();
   }
 
+  void toggleTripTransfer(int transferId) {
+    if (_selectedTripTransferIds.contains(transferId)) {
+      _selectedTripTransferIds.remove(transferId);
+    } else {
+      _selectedTripTransferIds.add(transferId);
+    }
+    _safeNotify();
+  }
+
   Future<bool> saveInwardTrip() async {
     if (totalTripCharge <= 0) {
       _errorMessage = 'Enter Vehicle Rent or Unloading Charge greater than 0.';
@@ -760,6 +791,7 @@ class PurchaseViewModel extends ChangeNotifier {
         'unloadingCharge': double.parse(_unloadingCharge.toStringAsFixed(2)),
         'remarks': _tripRemarks.trim(),
         'purchaseIds': _selectedTripPurchaseIds.toList(),
+        'transferIds': _selectedTripTransferIds.toList(),
       });
 
       _selectedTripVehicle = null;
@@ -769,13 +801,16 @@ class PurchaseViewModel extends ChangeNotifier {
       _unloadingCharge = 0.0;
       _tripRemarks = '';
       _selectedTripPurchaseIds.clear();
+      _selectedTripTransferIds.clear();
 
       final refreshed = await Future.wait<dynamic>([
         _inventoryRepository.fetchPurchaseHistory(),
         _inventoryRepository.fetchInwardTrips(),
+        _inventoryRepository.fetchTransferHistory(),
       ]);
       _history = refreshed[0] as List<PurchaseRecord>;
       _inwardTrips = refreshed[1] as List<InwardTripRecord>;
+      _transfers = refreshed[2] as List<StockTransferRecord>;
       _statusMessage =
           'Saved ${saved.number} (₹${saved.totalCharge.toStringAsFixed(2)}). Stock Ledger updated.';
       return true;
@@ -802,9 +837,11 @@ class PurchaseViewModel extends ChangeNotifier {
       final refreshed = await Future.wait<dynamic>([
         _inventoryRepository.fetchPurchaseHistory(),
         _inventoryRepository.fetchInwardTrips(),
+        _inventoryRepository.fetchTransferHistory(),
       ]);
       _history = refreshed[0] as List<PurchaseRecord>;
       _inwardTrips = refreshed[1] as List<InwardTripRecord>;
+      _transfers = refreshed[2] as List<StockTransferRecord>;
       _statusMessage =
           'Reversed ${trip.number}. Landed freight removed from Stock Ledger.';
       return true;

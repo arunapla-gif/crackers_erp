@@ -302,6 +302,7 @@ class InwardTripRecord {
     required this.totalCharge,
     this.remarks,
     this.purchases = const [],
+    this.transfers = const [],
     this.allocations = const [],
   });
 
@@ -316,11 +317,13 @@ class InwardTripRecord {
   final double totalCharge;
   final String? remarks;
   final List<InwardTripPurchaseSummary> purchases;
+  final List<StockTransferRecord> transfers;
   final List<InwardTripAllocationRecord> allocations;
 
   factory InwardTripRecord.fromJson(Map<String, dynamic> json) {
     final vehRaw = json['vehicle'];
     final rawPurchases = json['purchases'];
+    final rawTransfers = json['transfers'];
     final rawAllocations = json['allocations'];
     return InwardTripRecord(
       id: parseInt(json['id']),
@@ -341,6 +344,12 @@ class InwardTripRecord {
           ? rawPurchases
                 .whereType<Map<String, dynamic>>()
                 .map(InwardTripPurchaseSummary.fromJson)
+                .toList()
+          : const [],
+      transfers: rawTransfers is List
+          ? rawTransfers
+                .whereType<Map<String, dynamic>>()
+                .map(StockTransferRecord.fromJson)
                 .toList()
           : const [],
       allocations: rawAllocations is List
@@ -460,6 +469,7 @@ class StockTransferRecord {
     required this.qty,
     this.freightCharge = 0,
     this.unloadingCharge = 0,
+    this.inwardTripId,
     required this.items,
   });
 
@@ -473,9 +483,12 @@ class StockTransferRecord {
   final int qty;
   final double freightCharge;
   final double unloadingCharge;
+  final int? inwardTripId;
   final List<StockTransferItemRecord> items;
 
   double get totalFreight => freightCharge + unloadingCharge;
+  double get totalValue => items.fold(0.0, (sum, i) => sum + i.value);
+  bool get isLinkedToTrip => inwardTripId != null && inwardTripId! > 0;
   String get isoDate => toIsoCalendarDate(date);
 
   factory StockTransferRecord.fromJson(Map<String, dynamic> json) {
@@ -495,6 +508,9 @@ class StockTransferRecord {
       vehicle: vRaw is Map<String, dynamic> ? Vehicle.fromJson(vRaw) : null,
       driverName: parseOptionalString(json['driverName']),
       remarks: parseOptionalString(json['remarks']),
+      inwardTripId: json['inwardTripId'] == null
+          ? null
+          : parseInt(json['inwardTripId']),
       qty: parseInt(json['qty']),
       freightCharge: parseDouble(json['freightCharge']),
       unloadingCharge: parseDouble(json['unloadingCharge']),

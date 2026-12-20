@@ -1952,6 +1952,15 @@ app.get('/api/inward-trips', async (req, res) => {
         purchases: {
           select: { id: true, number: true, supplier: true, billNo: true, date: true, value: true }
         },
+        transfers: {
+          select: {
+            id: true,
+            number: true,
+            date: true,
+            qty: true,
+            items: { include: { fromGodown: true, toGodown: true } }
+          }
+        },
         allocations: true
       }
     });
@@ -1962,7 +1971,7 @@ app.get('/api/inward-trips', async (req, res) => {
 });
 
 app.post('/api/inward-trips', async (req, res) => {
-  const { date, vehicleId, vehicleLabel, driverName, vehicleRent, unloadingCharge, remarks, purchaseIds } = req.body || {};
+  const { date, vehicleId, vehicleLabel, driverName, vehicleRent, unloadingCharge, remarks, purchaseIds, transferIds } = req.body || {};
   try {
     const allowed = await canAccessModule(req, 'purchase', 'add');
     if (!allowed) return res.status(403).json({ error: 'Access denied.' });
@@ -1976,6 +1985,9 @@ app.post('/api/inward-trips', async (req, res) => {
 
     const cleanPurchaseIds = Array.isArray(purchaseIds)
       ? [...new Set(purchaseIds.map((id) => parseInt(id, 10)).filter((id) => id > 0))]
+      : [];
+    const cleanTransferIds = Array.isArray(transferIds)
+      ? [...new Set(transferIds.map((id) => parseInt(id, 10)).filter((id) => id > 0))]
       : [];
 
     const result = await prisma.$transaction(async (tx) => {
@@ -2005,6 +2017,21 @@ app.post('/api/inward-trips', async (req, res) => {
         }
       }
 
+      const linkedTransfers = cleanTransferIds.length > 0
+        ? await tx.stockTransfer.findMany({
+            where: { id: { in: cleanTransferIds } },
+            include: { items: true }
+          })
+        : [];
+      if (linkedTransfers.length !== cleanTransferIds.length) {
+        throw new Error('One or more selected stock transfers were not found.');
+      }
+      for (const t of linkedTransfers) {
+        if (t.inwardTripId != null) {
+          throw new Error(`Stock Transfer ${t.number} is already linked to another Inward Trip.`);
+        }
+      }
+
       const placeholder = `TRIP-TMP-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       const created = await tx.inwardTrip.create({
         data: {
@@ -2025,13 +2052,30 @@ app.post('/api/inward-trips', async (req, res) => {
         data: { number: seqNumber }
       });
 
-      const allItems = linkedPurchases.flatMap((p) =>
-        p.items.map((item) => ({
-          purchaseId: p.id,
-          item,
-          netCost: getPurchaseLineNetCost(item)
-        }))
-      );
+      const allItems = [
+        ...linkedPurchases.flatMap((p) =>
+          p.items.map((item) => ({
+            purchaseId: p.id,
+            transferId: null,
+            godownId: item.godownId,
+            productId: item.productId || null,
+            product: item.product,
+            qty: item.qty,
+            netCost: getPurchaseLineNetCost(item)
+          }))
+        ),
+        ...linkedTransfers.flatMap((t) =>
+          t.items.map((item) => ({
+            purchaseId: null,
+            transferId: t.id,
+            godownId: item.toGodownId,
+            productId: item.productId || null,
+            product: item.product,
+            qty: item.qty,
+            netCost: Number(item.value || 0)
+          }))
+        )
+      ];
       const totalNetCost = allItems.reduce((sum, entry) => sum + entry.netCost, 0);
 
       const allocationsToCreate = [];
@@ -2051,17 +2095,17 @@ app.post('/api/inward-trips', async (req, res) => {
         rawShares[largestIdx] = Math.max(0, Number((totalCharge - allocatedSoFar).toFixed(2)));
 
         for (let i = 0; i < allItems.length; i++) {
-          const { purchaseId, item } = allItems[i];
+          const entry = allItems[i];
           const share = rawShares[i];
           if (share <= 0) continue;
 
           const stock = await tx.stockLedger.findUnique({
-            where: { godownId_product: { godownId: item.godownId, product: item.product } }
+            where: { godownId_product: { godownId: entry.godownId, product: entry.product } }
           });
           if (!stock || stock.qty <= 0) continue;
 
-          // Cap ledger addition proportionally if part of purchased qty was already moved out
-          const ratio = item.qty > 0 ? Math.min(1, stock.qty / item.qty) : 1;
+          // Cap ledger addition proportionally if part of qty was already moved out
+          const ratio = entry.qty > 0 ? Math.min(1, stock.qty / entry.qty) : 1;
           const addedToLedger = Number((share * ratio).toFixed(2));
           if (addedToLedger <= 0) continue;
 
@@ -2074,10 +2118,11 @@ app.post('/api/inward-trips', async (req, res) => {
 
           allocationsToCreate.push({
             tripId: trip.id,
-            purchaseId,
-            godownId: item.godownId,
-            productId: item.productId || null,
-            product: item.product,
+            purchaseId: entry.purchaseId,
+            transferId: entry.transferId,
+            godownId: entry.godownId,
+            productId: entry.productId,
+            product: entry.product,
             allocatedValue: addedToLedger
           });
         }
@@ -2092,20 +2137,27 @@ app.post('/api/inward-trips', async (req, res) => {
           data: { inwardTripId: trip.id }
         });
       }
+      if (cleanTransferIds.length > 0) {
+        await tx.stockTransfer.updateMany({
+          where: { id: { in: cleanTransferIds } },
+          data: { inwardTripId: trip.id }
+        });
+      }
 
       await writeAuditLog(tx, req, {
         module: 'InwardTrip',
         action: 'CREATE',
         recordId: trip.id,
         targetDate: date,
-        summary: `Recorded ${trip.number} (${resolvedLabel || 'Vehicle'}, ₹${totalCharge.toFixed(2)}) linked to ${cleanPurchaseIds.length} purchase(s)`,
+        summary: `Recorded ${trip.number} (${resolvedLabel || 'Vehicle'}, ₹${totalCharge.toFixed(2)}) linked to ${cleanPurchaseIds.length} purchase(s) & ${cleanTransferIds.length} transfer(s)`,
         afterData: {
           id: trip.id,
           number: trip.number,
           vehicleRent: rent,
           unloadingCharge: unload,
           totalCharge,
-          purchaseIds: cleanPurchaseIds
+          purchaseIds: cleanPurchaseIds,
+          transferIds: cleanTransferIds
         }
       });
 
@@ -2115,6 +2167,15 @@ app.post('/api/inward-trips', async (req, res) => {
           vehicle: true,
           purchases: {
             select: { id: true, number: true, supplier: true, billNo: true, date: true, value: true }
+          },
+          transfers: {
+            select: {
+              id: true,
+              number: true,
+              date: true,
+              qty: true,
+              items: { include: { fromGodown: true, toGodown: true } }
+            }
           },
           allocations: true
         }
@@ -2157,6 +2218,10 @@ app.delete('/api/inward-trips/:id', async (req, res) => {
       }
 
       await tx.purchase.updateMany({
+        where: { inwardTripId: tripId },
+        data: { inwardTripId: null }
+      });
+      await tx.stockTransfer.updateMany({
         where: { inwardTripId: tripId },
         data: { inwardTripId: null }
       });
@@ -3053,6 +3118,9 @@ app.delete('/api/transfers/:id', async (req, res) => {
         include: { items: true }
       });
       if (!transfer) throw new Error('Stock transfer record not found.');
+      if (transfer.inwardTripId != null) {
+        throw new Error(`Cannot reverse ${transfer.number}: it is linked to an Inward Trip. Reverse the trip first.`);
+      }
 
       for (const item of transfer.items) {
         const destStock = await tx.stockLedger.findUnique({

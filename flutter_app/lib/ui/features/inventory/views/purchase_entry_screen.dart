@@ -998,8 +998,42 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
 
   Widget _buildInwardTripTab(PurchaseViewModel vm) {
     final unlinked = vm.unlinkedActivePurchases;
+    final unlinkedTransfers = vm.unlinkedTransfers;
     final totalTrip = vm.totalTripCharge;
-    final totalNetSelected = vm.selectedTripBillsNetTotal;
+    final totalNetSelected = vm.combinedSelectedLoadValue;
+
+    final selectedPreviewRows = <({
+      String label,
+      double value,
+      double share,
+    })>[
+      for (final p in unlinked)
+        if (vm.selectedTripPurchaseIds.contains(p.id))
+          (() {
+            final net = p.subtotal - p.discount;
+            final share = (totalNetSelected > 0 && totalTrip > 0)
+                ? (totalTrip * net / totalNetSelected)
+                : 0.0;
+            return (
+              label: '${p.number} (${p.supplier})',
+              value: net,
+              share: share,
+            );
+          })(),
+      for (final t in unlinkedTransfers)
+        if (vm.selectedTripTransferIds.contains(t.id))
+          (() {
+            final val = t.totalValue;
+            final share = (totalNetSelected > 0 && totalTrip > 0)
+                ? (totalTrip * val / totalNetSelected)
+                : 0.0;
+            return (
+              label: '${t.number} (Stock Transfer)',
+              value: val,
+              share: share,
+            );
+          })(),
+    ];
 
     final vehicleOptions = vm.vehicles
         .map(
@@ -1146,78 +1180,233 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
             ),
           ),
           const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final sideBySide = constraints.maxWidth >= 860;
+              final purchaseCard = Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              '2A. Way-Side Purchases',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: ErpTheme.slate900,
+                              ),
+                            ),
+                          ),
+                          ErpBadge(
+                            label: '${vm.selectedTripPurchaseIds.length} Selected',
+                            backgroundColor: ErpTheme.purchasesOrangeSoft,
+                            foregroundColor: ErpTheme.purchasesOrangeDark,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      if (unlinked.isEmpty)
+                        const ErpEmptyState(
+                          icon: Icons.receipt_long_outlined,
+                          title: 'No Unlinked Purchases',
+                          subtitle:
+                              'Save a Purchase Bill first, or link a Stock Transfer.',
+                        )
+                      else
+                        ...unlinked.map((p) {
+                          final checked = vm.selectedTripPurchaseIds.contains(p.id);
+                          final billNet = p.subtotal - p.discount;
+                          return CheckboxListTile(
+                            value: checked,
+                            onChanged: (_) => vm.toggleTripPurchase(p.id),
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              '${p.number} • ${p.supplier}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                              ),
+                            ),
+                            subtitle: Text(
+                              [
+                                DateFormat('dd MMM yyyy').format(p.date),
+                                if (p.billNo.isNotEmpty) 'Bill: ${p.billNo}',
+                                'Net: ${formatInr(billNet)}',
+                              ].join(' • '),
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          );
+                        }),
+                    ],
+                  ),
+                ),
+              );
+
+              final transferCard = Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              '2B. Stock Transfers (Sivakasi → Factory)',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: ErpTheme.slate900,
+                              ),
+                            ),
+                          ),
+                          ErpBadge(
+                            label: '${vm.selectedTripTransferIds.length} Selected',
+                            backgroundColor: ErpTheme.godownTealSoft,
+                            foregroundColor: ErpTheme.godownTealDark,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      if (unlinkedTransfers.isEmpty)
+                        const ErpEmptyState(
+                          icon: Icons.swap_horiz_rounded,
+                          title: 'No Unlinked Stock Transfers',
+                          subtitle:
+                              'Transfers with ₹0 freight appear here for combined trips.',
+                        )
+                      else
+                        ...unlinkedTransfers.map((t) {
+                          final checked = vm.selectedTripTransferIds.contains(t.id);
+                          final route = t.items.isNotEmpty
+                              ? '${t.items.first.fromGodownName ?? 'Source'} → ${t.items.first.toGodownName ?? 'Dest'}'
+                              : 'Transfer';
+                          return CheckboxListTile(
+                            value: checked,
+                            onChanged: (_) => vm.toggleTripTransfer(t.id),
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              '${t.number} • $route',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                              ),
+                            ),
+                            subtitle: Text(
+                              '${DateFormat('dd MMM yyyy').format(t.date)} • ${t.qty} qty • Value: ${formatInr(t.totalValue)}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          );
+                        }),
+                    ],
+                  ),
+                ),
+              );
+
+              if (sideBySide) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: purchaseCard),
+                    const SizedBox(width: 12),
+                    Expanded(child: transferCard),
+                  ],
+                );
+              }
+              return Column(
+                children: [
+                  purchaseCard,
+                  const SizedBox(height: 12),
+                  transferCard,
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 12),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
+                  const Text(
+                    '3. Pro-Rata Landed Cost Preview & Save',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: ErpTheme.slate900,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
                     children: [
-                      const Expanded(
-                        child: Text(
-                          'Link Purchase Bills Collected on This Trip',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: ErpTheme.slate900,
-                          ),
-                        ),
+                      _TripKpiTile(
+                        label: 'Total Trip Freight',
+                        value: formatInr(totalTrip),
                       ),
-                      ErpBadge(
-                        label: 'Trip Total: ${formatInr(totalTrip)}',
-                        backgroundColor: ErpTheme.purchasesOrangeSoft,
-                        foregroundColor: ErpTheme.purchasesOrangeDark,
+                      _TripKpiTile(
+                        label: 'Combined Load (PUR + TRF)',
+                        value: formatInr(totalNetSelected),
+                      ),
+                      _TripKpiTile(
+                        label: 'Allocated to Stock Ledger',
+                        value: totalNetSelected > 0
+                            ? '${formatInr(totalTrip)} ✓'
+                            : formatInr(0),
+                        highlightGreen: totalNetSelected > 0 && totalTrip > 0,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  if (unlinked.isEmpty)
-                    const ErpEmptyState(
-                      icon: Icons.receipt_long_outlined,
-                      title: 'No Unlinked Purchases',
-                      subtitle:
-                          'Save a Purchase Bill first, or save a 0-bill general transport expense.',
-                    )
-                  else
-                    ...unlinked.map((p) {
-                      final checked = vm.selectedTripPurchaseIds.contains(p.id);
-                      final billNet = p.subtotal - p.discount;
-                      final share =
-                          (checked && totalNetSelected > 0 && totalTrip > 0)
-                          ? (totalTrip * billNet / totalNetSelected)
-                          : 0.0;
-                      return CheckboxListTile(
-                        value: checked,
-                        onChanged: (_) => vm.toggleTripPurchase(p.id),
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          '${p.number} • ${p.supplier}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 14,
-                          ),
-                        ),
-                        subtitle: Text(
-                          [
-                            DateFormat('dd MMM yyyy').format(p.date),
-                            if (p.billNo.isNotEmpty) 'Bill: ${p.billNo}',
-                            'Net: ${formatInr(billNet)}',
-                            if (checked && share > 0)
-                              '+${formatInr(share)} share',
-                          ].join(' • '),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: checked && share > 0
-                                ? ErpTheme.ordersEmerald
-                                : ErpTheme.slate500,
-                            fontWeight: checked && share > 0
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                          ),
-                        ),
-                      );
-                    }),
+                  if (selectedPreviewRows.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: DataTable(
+                        columns: const [
+                          DataColumn(label: Text('Document')),
+                          DataColumn(label: Text('Goods Value'), numeric: true),
+                          DataColumn(label: Text('Share %'), numeric: true),
+                          DataColumn(label: Text('Added Freight'), numeric: true),
+                          DataColumn(label: Text('New Landed Value'), numeric: true),
+                        ],
+                        rows: selectedPreviewRows.map((row) {
+                          final pct = totalNetSelected > 0
+                              ? (row.value / totalNetSelected) * 100
+                              : 0.0;
+                          return DataRow(
+                            cells: [
+                              DataCell(Text(row.label)),
+                              DataCell(Text(formatInr(row.value))),
+                              DataCell(Text('${pct.toStringAsFixed(1)}%')),
+                              DataCell(
+                                Text(
+                                  '+${formatInr(row.share)}',
+                                  style: const TextStyle(
+                                    color: ErpTheme.ordersEmerald,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              DataCell(
+                                Text(
+                                  formatInr(row.value + row.share),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: vm.isSavingTrip
@@ -1248,7 +1437,7 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
                           )
                         : const Icon(Icons.save_rounded),
                     label: const Text(
-                      'SAVE TRIP & UPDATE LANDED COST',
+                      'SAVE COMBINED TRIP & UPDATE LANDED COST',
                       style: TextStyle(fontWeight: FontWeight.w900),
                     ),
                   ),
@@ -1333,20 +1522,28 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen> {
                                 color: ErpTheme.slate500,
                               ),
                             ),
-                            if (trip.purchases.isNotEmpty) ...[
+                            if (trip.purchases.isNotEmpty ||
+                                trip.transfers.isNotEmpty) ...[
                               const SizedBox(height: 8),
                               Wrap(
                                 spacing: 6,
                                 runSpacing: 6,
-                                children: trip.purchases
-                                    .map(
-                                      (p) => ErpBadge(
-                                        label: '${p.number} (${p.supplier})',
-                                        backgroundColor: ErpTheme.slate100,
-                                        foregroundColor: ErpTheme.slate800,
-                                      ),
-                                    )
-                                    .toList(),
+                                children: [
+                                  ...trip.purchases.map(
+                                    (p) => ErpBadge(
+                                      label: '${p.number} (${p.supplier})',
+                                      backgroundColor: ErpTheme.slate100,
+                                      foregroundColor: ErpTheme.slate800,
+                                    ),
+                                  ),
+                                  ...trip.transfers.map(
+                                    (t) => ErpBadge(
+                                      label: '${t.number} (Transfer • ${t.qty} qty)',
+                                      backgroundColor: ErpTheme.godownTealSoft,
+                                      foregroundColor: ErpTheme.godownTealDark,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                             const SizedBox(height: 8),
@@ -1744,6 +1941,63 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _TripKpiTile extends StatelessWidget {
+  const _TripKpiTile({
+    required this.label,
+    required this.value,
+    this.highlightGreen = false,
+  });
+
+  final String label;
+  final String value;
+  final bool highlightGreen;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 210,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: highlightGreen
+            ? const Color(0xFFDCFCE7)
+            : ErpTheme.slate50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: highlightGreen
+              ? const Color(0xFF86EFAC)
+              : ErpTheme.slate200,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: highlightGreen
+                  ? const Color(0xFF15803D)
+                  : ErpTheme.slate500,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w900,
+              color: highlightGreen
+                  ? const Color(0xFF15803D)
+                  : ErpTheme.slate900,
+            ),
+          ),
         ],
       ),
     );
