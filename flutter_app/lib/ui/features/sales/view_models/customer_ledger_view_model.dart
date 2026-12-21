@@ -21,6 +21,8 @@ class CustomerLedgerViewModel extends ChangeNotifier {
   CustomerLedgerTotals _totals = const CustomerLedgerTotals();
   List<CustomerLedgerRow> _customers = const [];
   List<CustomerPaymentRecord> _recentPayments = const [];
+  double _transTotalTax = 0;
+  List<Map<String, dynamic>> _transInvoices = const [];
   String _searchQuery = '';
   bool _onlyPending = false;
   bool _isLoading = false;
@@ -32,6 +34,8 @@ class CustomerLedgerViewModel extends ChangeNotifier {
   CustomerLedgerTotals get totals => _totals;
   List<CustomerLedgerRow> get customers => _customers;
   List<CustomerPaymentRecord> get recentPayments => _recentPayments;
+  double get transTotalTax => _transTotalTax;
+  List<Map<String, dynamic>> get transInvoices => _transInvoices;
   String get searchQuery => _searchQuery;
   bool get onlyPending => _onlyPending;
   bool get isLoading => _isLoading;
@@ -55,10 +59,19 @@ class CustomerLedgerViewModel extends ChangeNotifier {
     _errorMessage = null;
     _safeNotify();
     try {
-      final overview = await _orderRepo.fetchCustomerLedger();
+      final results = await Future.wait<dynamic>([
+        _orderRepo.fetchCustomerLedger(),
+        _orderRepo.fetchTransLedger(),
+      ]);
+      final overview = results[0] as CustomerLedgerOverview;
+      final trans = results[1] as Map<String, dynamic>;
       _totals = overview.totals;
       _customers = overview.customers;
       _recentPayments = overview.recentPayments;
+      _transTotalTax = parseDouble(trans['totalTaxOnly']);
+      _transInvoices = (trans['invoices'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
     } on ApiException catch (e) {
       _errorMessage = e.message;
     } catch (_) {

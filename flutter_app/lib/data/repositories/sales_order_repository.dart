@@ -120,6 +120,10 @@ class SalesOrderRepository {
     return _apiClient.deleteCustomerPayment(id);
   }
 
+  Future<Map<String, dynamic>> fetchTransLedger() {
+    return _apiClient.getTransLedger();
+  }
+
   Future<Map<String, dynamic>> approveCustomer(int orderId) {
     return _apiClient.approveSalesOrderCustomer(orderId);
   }

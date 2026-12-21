@@ -73,6 +73,7 @@ abstract class ApiClient {
     Map<String, dynamic> payload,
   );
   Future<Map<String, dynamic>> generateDummyMovementEwayBill(int id);
+  Future<Map<String, dynamic>> getTransLedger();
   Future<List<dynamic>> getInvoiceHistory();
 
   // GSTIN & Pincode Lookups
@@ -660,6 +661,12 @@ class HttpApiClient implements ApiClient {
       path: '/dummy-movements/$id/ewaybill',
       body: const {},
     );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> getTransLedger() async {
+    final res = await _send(method: 'GET', path: '/trans-ledger');
     return _asMap(res);
   }
 

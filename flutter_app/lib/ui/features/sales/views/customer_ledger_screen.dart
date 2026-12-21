@@ -266,11 +266,40 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
           final t = vm.totals;
           final list = vm.filteredCustomers;
 
-          return RefreshIndicator(
-            onRefresh: vm.loadAll,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          return DefaultTabController(
+            length: 2,
+            child: Column(
               children: [
+                Material(
+                  color: Colors.white,
+                  child: TabBar(
+                    labelColor: ErpTheme.ordersEmerald,
+                    unselectedLabelColor: ErpTheme.slate500,
+                    indicatorColor: ErpTheme.ordersEmerald,
+                    labelStyle: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                    ),
+                    tabs: [
+                      const Tab(
+                        icon: Icon(Icons.account_balance_wallet_outlined, size: 18),
+                        text: 'Estimate Ledger (P&L Base)',
+                      ),
+                      Tab(
+                        icon: const Icon(Icons.local_shipping_outlined, size: 18),
+                        text: 'TRANS Tax-Only (${vm.transInvoices.length})',
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: TabBarView(
+                    children: [
+                      RefreshIndicator(
+                        onRefresh: vm.loadAll,
+                        child: ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                          children: [
                 ErpSectionHeaderBar(
                   title: 'Customer Estimate Ledger & Payments',
                   subtitle:
@@ -487,8 +516,144 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                 ],
               ],
             ),
+          ),
+                      _buildTransTaxOnlyTab(vm),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildTransTaxOnlyTab(CustomerLedgerViewModel vm) {
+    final dateFmt = DateFormat('dd MMM yyyy');
+    return RefreshIndicator(
+      onRefresh: vm.loadAll,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        children: [
+          ErpSectionHeaderBar(
+            title: 'TRANS Tax-Only Register (Separate from P&L)',
+            subtitle:
+                'Transport customers billed on TRANS/26-27/ who pay GST only. Excluded from Estimate Ledger & P&L.',
+            accentColor: ErpTheme.purchasesOrange,
+            actions: [
+              IconButton(
+                tooltip: 'Refresh',
+                onPressed: vm.isLoading ? null : vm.loadAll,
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Total TRANS GST Payable',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: ErpTheme.slate500,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          formatInr(vm.transTotalTax),
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                            color: ErpTheme.purchasesOrangeDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  ErpBadge(
+                    label: '${vm.transInvoices.length} TRANS Bills',
+                    backgroundColor: ErpTheme.purchasesOrangeSoft,
+                    foregroundColor: ErpTheme.purchasesOrangeDark,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: vm.transInvoices.isEmpty
+                  ? const ErpEmptyState(
+                      icon: Icons.local_shipping_outlined,
+                      title: 'No TRANS Bills Yet',
+                      subtitle:
+                          'Invoices created with TRANS/26-27/ appear here separately.',
+                    )
+                  : SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: DataTable(
+                        columns: const [
+                          DataColumn(label: Text('Invoice No')),
+                          DataColumn(label: Text('Date')),
+                          DataColumn(label: Text('Customer')),
+                          DataColumn(label: Text('Taxable'), numeric: true),
+                          DataColumn(label: Text('GST Payable'), numeric: true),
+                          DataColumn(label: Text('E-Way Bill')),
+                          DataColumn(label: Text('Vehicle')),
+                        ],
+                        rows: vm.transInvoices.map((inv) {
+                          final rawDate = inv['date']?.toString();
+                          final dt = rawDate != null
+                              ? DateTime.tryParse(rawDate)
+                              : null;
+                          final tax =
+                              double.tryParse('${inv['tax'] ?? 0}') ?? 0;
+                          final sub =
+                              double.tryParse('${inv['subtotal'] ?? 0}') ?? 0;
+                          return DataRow(
+                            cells: [
+                              DataCell(
+                                Text(
+                                  '${inv['number'] ?? ''}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              DataCell(
+                                Text(dt != null ? dateFmt.format(dt) : '-'),
+                              ),
+                              DataCell(Text('${inv['customer'] ?? ''}')),
+                              DataCell(Text(formatInr(sub))),
+                              DataCell(
+                                Text(
+                                  formatInr(tax),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    color: ErpTheme.purchasesOrangeDark,
+                                  ),
+                                ),
+                              ),
+                              DataCell(Text('${inv['ewayBillNo'] ?? '-'}')),
+                              DataCell(Text('${inv['vehicleNo'] ?? '-'}')),
+                            ],
+                          );
+                        }).toList(),
+                      ),
+                    ),
+            ),
+          ),
+        ],
       ),
     );
   }

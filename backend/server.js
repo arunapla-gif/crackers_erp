@@ -2312,7 +2312,11 @@ app.get('/api/expenses', async (req, res) => {
         include: { employee: { select: { paymentType: true } } }
       }),
       prisma.invoice.aggregate({
-        where: { date: { gte: monthStart, lt: monthEnd } },
+        where: {
+          isMonthEndConsolidation: false,
+          settlementMode: 'FULL',
+          date: { gte: monthStart, lt: monthEnd }
+        },
         _sum: { grand_total: true }
       }),
       prisma.factoryDispatch.aggregate({
@@ -2547,7 +2551,7 @@ app.get('/api/customer-ledger', async (req, res) => {
       (await canAccessModule(req, 'customers', 'view'));
     if (!allowed) return res.status(403).json({ error: 'Access denied.' });
 
-    const [customers, dispatches, payments, taxOnlyInvoices] = await Promise.all([
+    const [customers, dispatches, payments] = await Promise.all([
       prisma.customer.findMany({
         where: { status: 'Active' },
         orderBy: { name: 'asc' },
@@ -2570,11 +2574,6 @@ app.get('/api/customer-ledger', async (req, res) => {
         orderBy: [{ date: 'desc' }, { id: 'desc' }],
         include: { customer: { select: { id: true, name: true, city: true } } },
         take: 100
-      }),
-      prisma.invoice.findMany({
-        where: { settlementMode: 'TAX_ONLY', tax: { gt: 0 } },
-        orderBy: [{ date: 'desc' }, { id: 'desc' }],
-        select: { id: true, number: true, date: true, customer: true, tax: true }
       })
     ]);
 
@@ -2583,9 +2582,6 @@ app.get('/api/customer-ledger', async (req, res) => {
     const countMap = new Map();
     const lastDispMap = new Map();
     const lastPayMap = new Map();
-    const custIdByName = new Map(
-      customers.map((c) => [c.name.trim().toLowerCase(), c.id])
-    );
 
     for (const d of dispatches) {
       if (!d.customerId) continue;
@@ -2593,14 +2589,6 @@ app.get('/api/customer-ledger', async (req, res) => {
       estMap.set(cid, (estMap.get(cid) || 0) + Number(d.estimateTotal || 0));
       countMap.set(cid, (countMap.get(cid) || 0) + 1);
       if (!lastDispMap.has(cid)) lastDispMap.set(cid, d.date);
-    }
-
-    for (const inv of taxOnlyInvoices) {
-      const cid = custIdByName.get(String(inv.customer || '').trim().toLowerCase());
-      if (!cid) continue;
-      estMap.set(cid, (estMap.get(cid) || 0) + Number(inv.tax || 0));
-      countMap.set(cid, (countMap.get(cid) || 0) + 1);
-      if (!lastDispMap.has(cid) && inv.date) lastDispMap.set(cid, inv.date);
     }
 
     for (const p of payments) {
@@ -2680,15 +2668,6 @@ app.get('/api/customer-ledger/:customerId', async (req, res) => {
 
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
-    const taxOnlyInvoices = await prisma.invoice.findMany({
-      where: {
-        settlementMode: 'TAX_ONLY',
-        tax: { gt: 0 },
-        customer: { equals: customer.name, mode: 'insensitive' }
-      },
-      orderBy: [{ date: 'asc' }, { id: 'asc' }]
-    });
-
     const entries = [
       ...dispatches.map((d) => ({
         entryType: 'ESTIMATE',
@@ -2700,17 +2679,6 @@ app.get('/api/customer-ledger/:customerId', async (req, res) => {
         credit: 0,
         mode: d.transporterName || 'Dispatch',
         notes: `${d.totalCartons} cases${d.lrNumber ? ` • LR: ${d.lrNumber}` : ''}`
-      })),
-      ...taxOnlyInvoices.map((inv) => ({
-        entryType: 'TRANS_TAX',
-        id: inv.id,
-        refNo: inv.number,
-        challanNo: inv.series || 'TRANS',
-        date: inv.date || inv.createdAt,
-        debit: Number(inv.tax || 0),
-        credit: 0,
-        mode: 'TRANS (Tax-Only)',
-        notes: `GST Payable Only (Inv Total ₹${Number(inv.grand_total || 0).toFixed(2)})`
       })),
       ...payments.map((p) => ({
         entryType: 'PAYMENT',
@@ -2837,6 +2805,52 @@ app.delete('/api/customer-payments/:id', async (req, res) => {
   } catch (err) {
     const code = err.message === 'Payment receipt not found.' ? 404 : 400;
     res.status(code).json({ error: err.message });
+  }
+});
+
+// Separate TRANS (Tax-Only) Customer Register — isolated from Estimate Ledger & P&L
+app.get('/api/trans-ledger', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const allowed =
+      (await canAccessModule(req, 'reports', 'view')) ||
+      (await canAccessModule(req, 'billing', 'view'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const invoices = await prisma.invoice.findMany({
+      where: { settlementMode: 'TAX_ONLY' },
+      orderBy: [{ date: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        number: true,
+        series: true,
+        date: true,
+        customer: true,
+        subtotal: true,
+        tax: true,
+        grand_total: true,
+        ewayBillNo: true,
+        vehicleNo: true,
+      },
+    });
+
+    const totalTaxOnly = Number(
+      invoices.reduce((sum, inv) => sum + Number(inv.tax || 0), 0).toFixed(2)
+    );
+    res.json({
+      totalTaxOnly,
+      count: invoices.length,
+      invoices: invoices.map((inv) => ({
+        ...inv,
+        subtotal: Number(inv.subtotal || 0),
+        tax: Number(inv.tax || 0),
+        grand_total: Number(inv.grand_total || 0),
+      })),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 

@@ -1056,6 +1056,13 @@ class FakeApiClient implements ApiClient {
       <String, dynamic>{'success': true, 'ewbNo': '331900000001'};
 
   @override
+  Future<Map<String, dynamic>> getTransLedger() async => <String, dynamic>{
+    'totalTaxOnly': 0,
+    'count': 0,
+    'invoices': const <dynamic>[],
+  };
+
+  @override
   Future<List<dynamic>> getInvoiceHistory() async => invoicesData;
 
   @override
