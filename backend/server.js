@@ -513,7 +513,7 @@ app.get('/api/suppliers', async (req, res) => {
 });
 
 app.post('/api/suppliers', async (req, res) => {
-  const { id, name, mobile, reference, address, city, district, state, pincode, id_number, gstin, status, addresses } = req.body;
+  const { id, name, mobile, type, address, city, district, state, pincode, id_number, gstin, status, addresses } = req.body;
   const parsedId = id ? parseInt(id, 10) : 0;
   const cleanName = String(name || '').trim().replace(/\s+/g, ' ');
   const currentStatus = status === 'Inactive' ? 'Inactive' : 'Active';
@@ -538,7 +538,7 @@ app.post('/api/suppliers', async (req, res) => {
       const dataPayload = {
         name: cleanName,
         mobile: mobile ? String(mobile).trim() : null,
-        reference: reference ? String(reference).trim() : null,
+        type: type ? String(type).trim() : 'Raw Material',
         address: address ? String(address).trim() : null,
         city: city ? String(city).trim() : null,
         district: district ? String(district).trim() : null,
@@ -1636,7 +1636,7 @@ function getPurchaseLineNetCost(item) {
 }
 
 app.post('/api/purchases', async (req, res) => {
-  const { id, number, date, supplier, billNo, qty, subtotal, tax, cgst, sgst, igst, discount, roundOff, value, items, status, companyProfileId, itcPoolTag } = req.body;
+  const { id, number, date, supplier, supplierAddress, billNo, qty, subtotal, tax, cgst, sgst, igst, discount, roundOff, value, items, status, companyProfileId, itcPoolTag } = req.body;
   const cleanRoundOff = Number(parseFloat(roundOff || 0).toFixed(2)) || 0;
   const currentStatus = status || 'Active';
   const parsedId = id ? parseInt(id, 10) : 0;
@@ -1726,6 +1726,7 @@ app.post('/api/purchases', async (req, res) => {
             data: {
               date: new Date(date),
               supplier: cleanSupplier,
+              supplierAddress: supplierAddress ? String(supplierAddress).trim() : null,
               billNo: cleanBillNo,
               qty,
               subtotal,
@@ -1748,6 +1749,7 @@ app.post('/api/purchases', async (req, res) => {
                 number: placeholder,
                 date: new Date(date),
                 supplier: cleanSupplier,
+                supplierAddress: supplierAddress ? String(supplierAddress).trim() : null,
                 billNo: cleanBillNo,
                 qty,
                 subtotal,

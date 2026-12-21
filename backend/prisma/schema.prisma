@@ -217,9 +217,10 @@ model Godown {
 model Purchase {
   id           Int            @id @default(autoincrement())
   number       String         @unique
-  date         DateTime
-  supplier     String
-  billNo       String
+  date            DateTime
+  supplier        String
+  supplierAddress String?
+  billNo          String
   qty          Int            @default(0)
   subtotal     Decimal        @default(0.00) @db.Decimal(12, 2)
   tax          Decimal        @default(0.00) @db.Decimal(12, 2)

@@ -146,6 +146,7 @@ class PurchaseRecord {
     required this.number,
     required this.date,
     required this.supplier,
+    this.supplierAddress,
     required this.billNo,
     required this.qty,
     required this.subtotal,
@@ -168,6 +169,7 @@ class PurchaseRecord {
   final String number;
   final DateTime date;
   final String supplier;
+  final String? supplierAddress;
   final String billNo;
   final int qty;
   final double subtotal;
@@ -203,6 +205,7 @@ class PurchaseRecord {
       number: (json['number'] ?? '').toString(),
       date: parseDateTime(json['date']),
       supplier: (json['supplier'] ?? '').toString(),
+      supplierAddress: parseOptionalString(json['supplierAddress']),
       billNo: (json['billNo'] ?? '').toString(),
       qty: parseInt(json['qty']),
       subtotal: parseDouble(json['subtotal']),

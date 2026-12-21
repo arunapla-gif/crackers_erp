@@ -36,6 +36,47 @@ class Supplier {
   bool get isUrp =>
       gstin == null || gstin!.trim().isEmpty || gstin!.toUpperCase() == 'URP';
 
+  List<({String label, String address, String state})> get allDispatchAddresses {
+    final options = <({String label, String address, String state})>[];
+    final primaryParts = [
+      address ?? '',
+      city ?? '',
+      district ?? '',
+      state ?? '',
+    ].where((s) => s.trim().isNotEmpty).toList();
+    final primaryPin = (pincode ?? '').trim();
+    final primaryFormatted = primaryPin.isNotEmpty && primaryParts.isNotEmpty
+        ? '${primaryParts.join(', ')} - $primaryPin'
+        : primaryParts.join(', ');
+    if (primaryFormatted.isNotEmpty) {
+      options.add((
+        label: 'Primary Address',
+        address: primaryFormatted,
+        state: (state ?? '').trim(),
+      ));
+    }
+    for (final a in addresses) {
+      final parts = [
+        a.address,
+        a.city,
+        a.district,
+        a.state,
+      ].where((s) => s.trim().isNotEmpty).toList();
+      final pin = a.pincode.trim();
+      final formatted = pin.isNotEmpty && parts.isNotEmpty
+          ? '${parts.join(', ')} - $pin'
+          : parts.join(', ');
+      if (formatted.isNotEmpty) {
+        options.add((
+          label: a.type.trim().isNotEmpty ? a.type.trim() : 'Additional Place',
+          address: formatted,
+          state: a.state.trim(),
+        ));
+      }
+    }
+    return options;
+  }
+
   factory Supplier.fromJson(Map<String, dynamic> json) {
     final rawAddrs = json['addresses'];
     final addrs = rawAddrs is List

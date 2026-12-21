@@ -395,6 +395,56 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
                                       onClear: () =>
                                           vm.setCustomSupplierName(''),
                                     ),
+                                    if (matchedSupplier != null &&
+                                        matchedSupplier
+                                                .allDispatchAddresses
+                                                .length >
+                                            1)
+                                      DropdownButtonFormField<String>(
+                                        initialValue: matchedSupplier
+                                                .allDispatchAddresses
+                                                .any(
+                                                  (o) =>
+                                                      o.address ==
+                                                      vm.supplierAddress,
+                                                )
+                                            ? vm.supplierAddress
+                                            : matchedSupplier
+                                                  .allDispatchAddresses
+                                                  .first
+                                                  .address,
+                                        isExpanded: true,
+                                        decoration: const InputDecoration(
+                                          labelText:
+                                              'Goods Coming From (Supplier Address)',
+                                          isDense: true,
+                                        ),
+                                        items: matchedSupplier
+                                            .allDispatchAddresses
+                                            .map(
+                                              (opt) => DropdownMenuItem<String>(
+                                                value: opt.address,
+                                                child: Text(
+                                                  '${opt.label}: ${opt.address}',
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                            )
+                                            .toList(),
+                                        onChanged: (val) {
+                                          if (val == null) return;
+                                          final opt = matchedSupplier
+                                              .allDispatchAddresses
+                                              .firstWhere(
+                                                (o) => o.address == val,
+                                              );
+                                          vm.selectSupplierAddress(
+                                            opt.address,
+                                            state: opt.state,
+                                          );
+                                        },
+                                      ),
                                     TextField(
                                       controller: _billNoCtrl,
                                       onChanged: vm.setBillNo,

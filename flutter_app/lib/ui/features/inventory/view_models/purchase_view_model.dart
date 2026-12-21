@@ -124,6 +124,7 @@ class PurchaseViewModel extends ChangeNotifier {
   String _purchaseNumber = _generateNumber();
   DateTime _date = DateTime.now();
   String _supplierName = '';
+  String _supplierAddress = '';
   String _supplierState = companyState;
   String _billNo = '';
   double _roundOff = 0.0;
@@ -277,7 +278,17 @@ class PurchaseViewModel extends ChangeNotifier {
   DateTime get date => _date;
   String get isoDate => toIsoCalendarDate(_date);
   String get supplierName => _supplierName;
+  String get supplierAddress => _supplierAddress;
   String get supplierState => _supplierState;
+
+  Supplier? get selectedSupplier {
+    final clean = _supplierName.trim().toLowerCase();
+    if (clean.isEmpty) return null;
+    for (final s in _suppliers) {
+      if (s.name.trim().toLowerCase() == clean) return s;
+    }
+    return null;
+  }
   String get billNo => _billNo;
   double get roundOff => _roundOff;
   int? get companyProfileId => _companyProfileId;
@@ -415,8 +426,27 @@ class PurchaseViewModel extends ChangeNotifier {
 
   void selectSupplier(Supplier supplier) {
     _supplierName = supplier.name;
-    final state = supplier.state?.trim() ?? '';
-    _supplierState = state.isNotEmpty ? state : companyState;
+    final opts = supplier.allDispatchAddresses;
+    if (opts.isNotEmpty) {
+      _supplierAddress = opts.first.address;
+      _supplierState = opts.first.state.isNotEmpty
+          ? opts.first.state
+          : (supplier.state?.trim().isNotEmpty ?? false)
+              ? supplier.state!.trim()
+              : companyState;
+    } else {
+      _supplierAddress = '';
+      final state = supplier.state?.trim() ?? '';
+      _supplierState = state.isNotEmpty ? state : companyState;
+    }
+    _safeNotify();
+  }
+
+  void selectSupplierAddress(String address, {String? state}) {
+    _supplierAddress = address;
+    if (state != null && state.trim().isNotEmpty) {
+      _supplierState = state.trim();
+    }
     _safeNotify();
   }
 
@@ -428,6 +458,12 @@ class PurchaseViewModel extends ChangeNotifier {
         matched = s;
         break;
       }
+    }
+    if (matched != null) {
+      final opts = matched.allDispatchAddresses;
+      _supplierAddress = opts.isNotEmpty ? opts.first.address : '';
+    } else {
+      _supplierAddress = '';
     }
     _supplierState = (matched?.state?.trim().isNotEmpty ?? false)
         ? matched!.state!.trim()
@@ -548,6 +584,7 @@ class PurchaseViewModel extends ChangeNotifier {
     _purchaseNumber = purchase.number;
     _date = purchase.date;
     _supplierName = purchase.supplier;
+    _supplierAddress = purchase.supplierAddress ?? '';
     _billNo = purchase.billNo;
     _roundOff = purchase.roundOff;
     _companyProfileId = purchase.companyProfileId;
@@ -628,6 +665,7 @@ class PurchaseViewModel extends ChangeNotifier {
     _purchaseNumber = _generateNumber();
     _date = DateTime.now();
     _supplierName = '';
+    _supplierAddress = '';
     _supplierState = companyState;
     _billNo = '';
     _roundOff = 0.0;
@@ -680,6 +718,8 @@ class PurchaseViewModel extends ChangeNotifier {
         'number': _purchaseNumber,
         'date': isoDate,
         'supplier': cleanSupplier,
+        if (_supplierAddress.trim().isNotEmpty)
+          'supplierAddress': _supplierAddress.trim(),
         'billNo': _billNo.trim(),
         'companyProfileId': ?_companyProfileId,
         'itcPoolTag': ?_itcPoolTag,
@@ -911,6 +951,7 @@ class PurchaseViewModel extends ChangeNotifier {
     _purchaseNumber = _generateNumber();
     _date = DateTime.now();
     _supplierName = '';
+    _supplierAddress = '';
     _supplierState = companyState;
     _billNo = '';
     _roundOff = 0.0;
