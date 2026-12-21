@@ -6940,8 +6940,24 @@ app.delete('/api/factory-dispatches/:id', async (req, res) => {
           include: { items: true }
         });
         if (order) {
+          const dispProdIds = [...new Set(dispatch.items.map((i) => i.productId).filter(Boolean))];
+          const ordProdIds = [...new Set(order.items.map((oi) => oi.productId).filter(Boolean))];
+          const allProdRows = [...dispProdIds, ...ordProdIds].length > 0
+            ? await tx.product.findMany({
+                where: { id: { in: [...new Set([...dispProdIds, ...ordProdIds])] } },
+                select: { id: true, factoryAliasId: true }
+              })
+            : [];
+          const aliasMap = new Map(allProdRows.map((p) => [p.id, p.factoryAliasId]));
+
           for (const item of dispatch.items) {
-            const match = order.items.find((oi) => oi.productId === item.productId);
+            const itemNameLower = String(item.productName || '').trim().toLowerCase();
+            const match = order.items.find((oi) =>
+              oi.productId === item.productId ||
+              (oi.productId && aliasMap.get(oi.productId) === item.productId) ||
+              (item.productId && aliasMap.get(item.productId) === oi.productId) ||
+              String(oi.product || '').trim().toLowerCase() === itemNameLower
+            );
             if (match) {
               await tx.salesOrderItem.update({
                 where: { id: match.id },
