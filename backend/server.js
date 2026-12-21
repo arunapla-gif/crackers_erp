@@ -1156,8 +1156,31 @@ app.post('/api/invoices/:number/ewaybill', async (req, res) => {
       : null;
 
     const toGstin = String(customer?.gstin || 'URP').trim().toUpperCase() || 'URP';
-    const fromPin = parseInt(String(fromProf?.pincode || '').replace(/\D/g, ''), 10);
-    const toPin = parseInt(String(customer?.pincode || '').replace(/\D/g, ''), 10);
+    const extractPin = (text) => {
+      const m = String(text || '').match(/\b(\d{6})\b/);
+      return m ? parseInt(m[1], 10) : NaN;
+    };
+    const matchAddrByText = (primaryObj, extraList, addrText) => {
+      const txt = String(addrText || '').trim();
+      const pinInText = extractPin(txt);
+      const extras = Array.isArray(extraList) ? extraList : [];
+      if (Number.isFinite(pinInText)) {
+        const hit = extras.find((a) => parseInt(String(a?.pincode || '').replace(/\D/g, ''), 10) === pinInText);
+        if (hit) return { pincode: pinInText, city: hit.city || primaryObj?.city || '' };
+        if (parseInt(String(primaryObj?.pincode || '').replace(/\D/g, ''), 10) !== pinInText) {
+          return { pincode: pinInText, city: primaryObj?.city || '' };
+        }
+      }
+      return {
+        pincode: parseInt(String(primaryObj?.pincode || '').replace(/\D/g, ''), 10),
+        city: primaryObj?.city || ''
+      };
+    };
+
+    const resolvedFrom = matchAddrByText(fromProf, fromProf?.addresses, invoice.dispatchAddress);
+    const resolvedTo = matchAddrByText(customer, customer?.addresses, invoice.customerAddress);
+    const fromPin = resolvedFrom.pincode;
+    const toPin = resolvedTo.pincode;
     if (!Number.isFinite(fromPin) || String(fromPin).length !== 6) {
       return res.status(400).json({ error: 'Company Profile 6-digit pincode is required for E-Way Bill.' });
     }
@@ -1217,16 +1240,16 @@ app.post('/api/invoices/:number/ewaybill', async (req, res) => {
       fromGstin,
       fromTrdName: String(fromProf?.name || '').slice(0, 100),
       fromAddr1: String(invoice.dispatchAddress || fromProf?.address || 'Factory').slice(0, 120),
-      fromAddr2: String(fromProf?.city || '').slice(0, 120),
-      fromPlace: String(fromProf?.city || 'Sivakasi').slice(0, 50),
+      fromAddr2: String(resolvedFrom.city || fromProf?.city || '').slice(0, 120),
+      fromPlace: String(resolvedFrom.city || fromProf?.city || 'Sivakasi').slice(0, 50),
       fromPincode: fromPin,
       actFromStateCode: fromStateCode,
       fromStateCode,
       toGstin,
       toTrdName: String(customer?.name || invoice.customer || 'Customer').slice(0, 100),
       toAddr1: String(invoice.customerAddress || customer?.address || 'Address').slice(0, 120),
-      toAddr2: String(customer?.city || '').slice(0, 120),
-      toPlace: String(customer?.city || invoice.state || 'City').slice(0, 50),
+      toAddr2: String(resolvedTo.city || customer?.city || '').slice(0, 120),
+      toPlace: String(resolvedTo.city || customer?.city || invoice.state || 'City').slice(0, 50),
       toPincode: toPin,
       actToStateCode: toStateCode,
       toStateCode,

@@ -344,7 +344,7 @@ async function createNextRgInvoice(tx, {
           qty: 1,
           rate: cleanSub,
           tax: taxRate,
-          total: grandTotal,
+          total: cleanSub,
         },
       ];
 
@@ -495,7 +495,7 @@ async function generateItcConsolidation(prisma, payload) {
           qty: 1,
           rate: keTaxable,
           tax: keSlab,
-          total: round2(keTaxable + keGst),
+          total: keTaxable,
         },
         {
           product: `Consolidated Finished Fireworks — Batch B (${preview.month})`,
@@ -503,7 +503,7 @@ async function generateItcConsolidation(prisma, payload) {
           qty: 1,
           rate: aaTaxable,
           tax: aaSlab,
-          total: round2(aaTaxable + aaGst),
+          total: aaTaxable,
         }
       );
     }
@@ -541,7 +541,7 @@ async function generateItcConsolidation(prisma, payload) {
       netGstSreeha: round2(sfOutputGst - totalInputItc),
       invoices: generated,
     };
-  });
+  }, { timeout: 20000, maxWait: 10000 });
 }
 
 async function getItcReconciliation(prisma, monthStr) {
