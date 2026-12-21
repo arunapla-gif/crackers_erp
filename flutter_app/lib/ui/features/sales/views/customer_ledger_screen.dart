@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
 import 'package:crackers_erp/core/theme/erp_theme.dart';
 import 'package:crackers_erp/core/utils/inr_formatter.dart';
@@ -242,6 +245,13 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
           Text(
             'Closing Balance: ${formatInr(detail.currentBalance)}',
             style: const TextStyle(fontWeight: FontWeight.w900),
+          ),
+          FilledButton.icon(
+            onPressed: detail.entries.isEmpty
+                ? null
+                : () => _printCustomerStatementPdf(detail),
+            icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+            label: const Text('Print / Share PDF'),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
@@ -657,5 +667,64 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
       ),
     );
   }
+}
+
+Future<void> _printCustomerStatementPdf(CustomerLedgerDetail detail) async {
+  final doc = pw.Document();
+  final dateFmt = DateFormat('dd MMM yyyy');
+  doc.addPage(
+    pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.all(24),
+      build: (ctx) => [
+        pw.Text(
+          'CUSTOMER ESTIMATE LEDGER STATEMENT',
+          style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+        ),
+        pw.SizedBox(height: 4),
+        pw.Text(
+          'Customer: ${detail.customerName}'
+          '${(detail.customerCity ?? '').isNotEmpty ? ' (${detail.customerCity})' : ''}',
+          style: const pw.TextStyle(fontSize: 11),
+        ),
+        pw.Text(
+          'Generated: ${dateFmt.format(DateTime.now())}',
+          style: const pw.TextStyle(fontSize: 10),
+        ),
+        pw.SizedBox(height: 12),
+        pw.TableHelper.fromTextArray(
+          headers: const ['Date', 'Ref No', 'Type / Mode', 'Debit', 'Credit', 'Balance'],
+          headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9.5),
+          cellStyle: const pw.TextStyle(fontSize: 9),
+          cellAlignments: {
+            3: pw.Alignment.centerRight,
+            4: pw.Alignment.centerRight,
+            5: pw.Alignment.centerRight,
+          },
+          data: detail.entries
+              .map(
+                (e) => [
+                  dateFmt.format(e.date),
+                  e.refNo,
+                  e.isEstimate ? 'Estimate Dispatch' : 'Payment (${e.mode})',
+                  e.debit > 0 ? e.debit.toStringAsFixed(2) : '-',
+                  e.credit > 0 ? e.credit.toStringAsFixed(2) : '-',
+                  e.balanceAfter.toStringAsFixed(2),
+                ],
+              )
+              .toList(),
+        ),
+        pw.SizedBox(height: 12),
+        pw.Align(
+          alignment: pw.Alignment.centerRight,
+          child: pw.Text(
+            'Closing Pending Balance: INR ${detail.currentBalance.toStringAsFixed(2)}',
+            style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+          ),
+        ),
+      ],
+    ),
+  );
+  await Printing.layoutPdf(onLayout: (_) async => doc.save());
 }
 

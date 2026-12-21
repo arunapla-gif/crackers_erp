@@ -110,6 +110,35 @@ class _BillingHistoryScreenState extends State<BillingHistoryScreen> {
                   ),
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('All Companies'),
+                      selected: vm.companyFilterId == null,
+                      onSelected: (_) => vm.setCompanyFilter(null),
+                    ),
+                    ChoiceChip(
+                      label: const Text('AA (Arunachalam)'),
+                      selected: vm.companyFilterId == 1,
+                      onSelected: (_) => vm.setCompanyFilter(1),
+                    ),
+                    ChoiceChip(
+                      label: const Text('KE (Kaleeswari)'),
+                      selected: vm.companyFilterId == 2,
+                      onSelected: (_) => vm.setCompanyFilter(2),
+                    ),
+                    ChoiceChip(
+                      label: const Text('SF (Sreeha)'),
+                      selected: vm.companyFilterId == 3,
+                      onSelected: (_) => vm.setCompanyFilter(3),
+                    ),
+                  ],
+                ),
+              ),
               if (vm.errorMessage != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),

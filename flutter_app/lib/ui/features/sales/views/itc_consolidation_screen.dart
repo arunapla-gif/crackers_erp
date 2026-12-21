@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:printing/printing.dart';
 
 import 'package:crackers_erp/domain/models/company_profile.dart';
 import 'package:crackers_erp/ui/features/sales/view_models/itc_consolidation_view_model.dart';
@@ -32,6 +36,7 @@ class _ItcConsolidationScreenState extends State<ItcConsolidationScreen>
   final _keGstCtrl = TextEditingController();
   final _aaTaxableCtrl = TextEditingController();
   final _aaGstCtrl = TextEditingController();
+  int? _exportCompanyId;
   bool _overridesSeeded = false;
 
   @override
@@ -715,6 +720,77 @@ class _ItcConsolidationScreenState extends State<ItcConsolidationScreen>
             ],
           ),
           const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'CA Handover — One-Click GSTR-1 & ITC Export (CSV)',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Exports RG + TRANS outward supplies and Active Input Purchases for the selected month (DM dummy transit excluded).',
+                    style: TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 260,
+                        child: DropdownButtonFormField<int?>(
+                          initialValue: _exportCompanyId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Export Company',
+                            isDense: true,
+                          ),
+                          items: [
+                            const DropdownMenuItem<int?>(
+                              value: null,
+                              child: Text('All Companies (AA + KE + SF)'),
+                            ),
+                            ...vm.profiles.map(
+                              (p) => DropdownMenuItem<int?>(
+                                value: p.id,
+                                child: Text(p.name, overflow: TextOverflow.ellipsis),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) => setState(() => _exportCompanyId = v),
+                        ),
+                      ),
+                      FilledButton.icon(
+                        onPressed: vm.isSubmitting
+                            ? null
+                            : () async {
+                                final res = await vm.fetchGstExport(
+                                  companyProfileId: _exportCompanyId,
+                                );
+                                if (res == null || !mounted) return;
+                                final csv = (res['csvContent'] ?? '').toString();
+                                if (csv.isEmpty) return;
+                                await Clipboard.setData(ClipboardData(text: csv));
+                                await Printing.sharePdf(
+                                  bytes: Uint8List.fromList(utf8.encode(csv)),
+                                  filename: 'gstr1_itc_${vm.month}.csv',
+                                );
+                              },
+                        icon: const Icon(Icons.download_rounded),
+                        label: const Text('Export GSTR-1 & ITC CSV'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),

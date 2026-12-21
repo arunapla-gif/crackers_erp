@@ -73,6 +73,44 @@ class _GodownStockScreenState extends State<GodownStockScreen> {
                   ),
                   const SizedBox(height: 10),
                 ],
+                if (vm.factoryRmLowStockCount > 0) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFFDE68A)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          color: Color(0xFFB45309),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Low-Stock Alert: ${vm.factoryRmLowStockCount} raw material(s) in Factory RM are at or below ${StockViewModel.lowStockThreshold} qty.',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF92400E),
+                            ),
+                          ),
+                        ),
+                        FilterChip(
+                          label: const Text('Low Stock Only'),
+                          selected: vm.onlyLowStock,
+                          onSelected: vm.setOnlyLowStock,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 Wrap(
                   spacing: 10,
                   runSpacing: 10,
@@ -210,6 +248,12 @@ class _GodownStockScreenState extends State<GodownStockScreen> {
                                         backgroundColor: ErpTheme.godownTealSoft,
                                         foregroundColor: ErpTheme.godownTealDark,
                                       ),
+                                      if (vm.isLowStockFactoryRm(item))
+                                        const ErpBadge(
+                                          label: 'LOW STOCK',
+                                          backgroundColor: Color(0xFFFEE2E2),
+                                          foregroundColor: Color(0xFFB91C1C),
+                                        ),
                                       if (bundleBreakdown != null)
                                         ErpBadge(
                                           label: bundleBreakdown,

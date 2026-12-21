@@ -186,6 +186,27 @@ class ItcConsolidationViewModel extends ChangeNotifier {
     }
   }
 
+  Future<Map<String, dynamic>?> fetchGstExport({int? companyProfileId}) async {
+    _submitting = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final res = await _apiClient.getGstReturnExport(
+        month: _month,
+        companyProfileId: companyProfileId,
+      );
+      _successMessage =
+          'Exported ${res['outwardCount'] ?? 0} Outward (${res['companyName']}) & ${res['purchaseCount'] ?? 0} Purchases.';
+      return res;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return null;
+    } finally {
+      _submitting = false;
+      notifyListeners();
+    }
+  }
+
   Future<bool> generateConsolidation({
     double? keTaxable,
     double? keGst,

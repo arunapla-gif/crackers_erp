@@ -74,6 +74,10 @@ abstract class ApiClient {
   );
   Future<Map<String, dynamic>> generateDummyMovementEwayBill(int id);
   Future<Map<String, dynamic>> getTransLedger();
+  Future<Map<String, dynamic>> getGstReturnExport({
+    String? month,
+    int? companyProfileId,
+  });
   Future<List<dynamic>> getInvoiceHistory();
 
   // GSTIN & Pincode Lookups
@@ -667,6 +671,22 @@ class HttpApiClient implements ApiClient {
   @override
   Future<Map<String, dynamic>> getTransLedger() async {
     final res = await _send(method: 'GET', path: '/trans-ledger');
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> getGstReturnExport({
+    String? month,
+    int? companyProfileId,
+  }) async {
+    final res = await _send(
+      method: 'GET',
+      path: '/gst-return/export',
+      queryParameters: {
+        if (month != null && month.isNotEmpty) 'month': month,
+        if (companyProfileId != null) 'companyProfileId': '$companyProfileId',
+      },
+    );
     return _asMap(res);
   }
 

@@ -1063,6 +1063,22 @@ class FakeApiClient implements ApiClient {
   };
 
   @override
+  Future<Map<String, dynamic>> getGstReturnExport({
+    String? month,
+    int? companyProfileId,
+  }) async => <String, dynamic>{
+    'month': month ?? '2026-12',
+    'companyName': 'All Companies',
+    'outwardCount': 0,
+    'purchaseCount': 0,
+    'outwardTaxable': 0,
+    'outwardGst': 0,
+    'inputTaxable': 0,
+    'inputGst': 0,
+    'csvContent': '',
+  };
+
+  @override
   Future<List<dynamic>> getInvoiceHistory() async => invoicesData;
 
   @override

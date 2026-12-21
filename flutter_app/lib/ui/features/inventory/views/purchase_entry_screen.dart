@@ -917,6 +917,33 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ChoiceChip(
+                  label: const Text('All'),
+                  selected: vm.historyCompanyFilterId == null,
+                  onSelected: (_) => vm.setHistoryCompanyFilter(null),
+                ),
+                ChoiceChip(
+                  label: const Text('AA (Arunachalam)'),
+                  selected: vm.historyCompanyFilterId == 1,
+                  onSelected: (_) => vm.setHistoryCompanyFilter(1),
+                ),
+                ChoiceChip(
+                  label: const Text('KE (Kaleeswari)'),
+                  selected: vm.historyCompanyFilterId == 2,
+                  onSelected: (_) => vm.setHistoryCompanyFilter(2),
+                ),
+                ChoiceChip(
+                  label: const Text('SF (Sreeha)'),
+                  selected: vm.historyCompanyFilterId == 3,
+                  onSelected: (_) => vm.setHistoryCompanyFilter(3),
+                ),
+              ],
+            ),
             if (vm.history.isNotEmpty) ...[
               const SizedBox(height: 10),
               TextField(

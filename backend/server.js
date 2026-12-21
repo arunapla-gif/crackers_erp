@@ -7134,6 +7134,119 @@ app.get('/api/itc-consolidation/reconciliation', async (req, res) => {
   }
 });
 
+app.get('/api/gst-return/export', async (req, res) => {
+  try {
+    if (isSupervisorUser(req)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const allowed =
+      (await canAccessModule(req, 'reports', 'view')) ||
+      (await canAccessModule(req, 'billing', 'view'));
+    if (!allowed) return res.status(403).json({ error: 'Access denied.' });
+
+    const now = new Date();
+    const rawMonth = String(req.query.month || '').trim();
+    const mMatch = /^(\d{4})-(\d{2})$/.exec(rawMonth);
+    const year = mMatch ? parseInt(mMatch[1], 10) : now.getUTCFullYear();
+    const monthIdx = mMatch ? parseInt(mMatch[2], 10) - 1 : now.getUTCMonth();
+    const start = new Date(Date.UTC(year, monthIdx, 1, 0, 0, 0));
+    const end = new Date(Date.UTC(year, monthIdx + 1, 1, 0, 0, 0));
+    const monthLabel = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+    const compId = req.query.companyProfileId ? parseInt(req.query.companyProfileId, 10) : null;
+
+    const compWhere = compId ? { companyProfileId: compId } : {};
+    const [invoices, purchases, company] = await Promise.all([
+      prisma.invoice.findMany({
+        where: { ...compWhere, date: { gte: start, lt: end } },
+        include: { companyProfile: { select: { name: true, gstin: true } } },
+        orderBy: [{ date: 'asc' }, { number: 'asc' }],
+      }),
+      prisma.purchase.findMany({
+        where: { ...compWhere, status: 'Active', date: { gte: start, lt: end } },
+        orderBy: [{ date: 'asc' }, { number: 'asc' }],
+      }),
+      compId ? prisma.companyProfile.findUnique({ where: { id: compId } }) : Promise.resolve(null),
+    ]);
+
+    const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      `GSTR-1 & ITC Monthly Summary (${monthLabel}) - ${company ? `${company.name} (${company.gstin})` : 'All Companies'}`,
+      'Note: DM (Dummy) transit records are excluded from GSTR-1.',
+      '',
+      'OUTWARD SUPPLIES (RG + TRANS)',
+      'Company,GSTIN,Series,Invoice No,Date,Customer,Taxable,CGST,SGST,IGST,Total GST,Grand Total,Settlement Mode,Month-End Consolidation,E-Way Bill',
+    ];
+
+    let outwardTaxable = 0;
+    let outwardGst = 0;
+    for (const inv of invoices) {
+      const sub = Number(inv.subtotal || 0);
+      const gst = Number(inv.tax || 0);
+      outwardTaxable += sub;
+      outwardGst += gst;
+      const dStr = inv.date ? new Date(inv.date).toISOString().slice(0, 10) : '';
+      lines.push([
+        csvEsc(inv.companyProfile?.name || ''),
+        csvEsc(inv.companyProfile?.gstin || ''),
+        csvEsc(inv.series || ''),
+        csvEsc(inv.number),
+        csvEsc(dStr),
+        csvEsc(inv.customer || ''),
+        sub.toFixed(2),
+        Number(inv.cgst || 0).toFixed(2),
+        Number(inv.sgst || 0).toFixed(2),
+        Number(inv.igst || 0).toFixed(2),
+        gst.toFixed(2),
+        Number(inv.grand_total || 0).toFixed(2),
+        csvEsc(inv.settlementMode || 'FULL'),
+        inv.isMonthEndConsolidation ? 'YES' : 'NO',
+        csvEsc(inv.ewayBillNo || ''),
+      ].join(','));
+    }
+
+    lines.push('');
+    lines.push('INPUT PURCHASES (ITC)');
+    lines.push('Purchase No,Supplier Bill No,Date,Supplier,Supplier Address,ITC Pool Tag,Taxable,CGST,SGST,IGST,Total GST,Total');
+    let inputTaxable = 0;
+    let inputGst = 0;
+    for (const pur of purchases) {
+      const sub = Number(pur.subtotal || 0);
+      const gst = Number(pur.tax || 0);
+      inputTaxable += sub;
+      inputGst += gst;
+      const dStr = pur.date ? new Date(pur.date).toISOString().slice(0, 10) : '';
+      lines.push([
+        csvEsc(pur.number),
+        csvEsc(pur.billNo),
+        csvEsc(dStr),
+        csvEsc(pur.supplier),
+        csvEsc(pur.supplierAddress || ''),
+        csvEsc(pur.itcPoolTag || ''),
+        sub.toFixed(2),
+        Number(pur.cgst || 0).toFixed(2),
+        Number(pur.sgst || 0).toFixed(2),
+        Number(pur.igst || 0).toFixed(2),
+        gst.toFixed(2),
+        Number(pur.value || 0).toFixed(2),
+      ].join(','));
+    }
+
+    res.json({
+      month: monthLabel,
+      companyName: company ? company.name : 'All Companies',
+      outwardCount: invoices.length,
+      purchaseCount: purchases.length,
+      outwardTaxable: Number(outwardTaxable.toFixed(2)),
+      outwardGst: Number(outwardGst.toFixed(2)),
+      inputTaxable: Number(inputTaxable.toFixed(2)),
+      inputGst: Number(inputGst.toFixed(2)),
+      csvContent: lines.join('\n'),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 const PORT = process.env.PORT || 5001;
 const server = app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);

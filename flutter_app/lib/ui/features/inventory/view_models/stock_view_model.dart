@@ -22,6 +22,9 @@ class StockViewModel extends ChangeNotifier {
   List<Product> _products = const [];
   int? _selectedGodownId;
   String _searchQuery = '';
+  bool _onlyLowStock = false;
+
+  static const int lowStockThreshold = 10;
 
   bool _isLoading = false;
   String? _errorMessage;
@@ -32,8 +35,24 @@ class StockViewModel extends ChangeNotifier {
   List<Product> get products => _products;
   int? get selectedGodownId => _selectedGodownId;
   String get searchQuery => _searchQuery;
+  bool get onlyLowStock => _onlyLowStock;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+
+  bool isLowStockFactoryRm(StockLedgerEntry entry) {
+    final gName = (entry.godown?.name ?? '').toLowerCase();
+    final isFactoryRm = gName.contains('factory') && gName.contains('rm');
+    return isFactoryRm && entry.qty > 0 && entry.qty <= lowStockThreshold;
+  }
+
+  int get factoryRmLowStockCount =>
+      _entries.where(isLowStockFactoryRm).length;
+
+  void setOnlyLowStock(bool value) {
+    if (_onlyLowStock == value) return;
+    _onlyLowStock = value;
+    _safeNotify();
+  }
 
   Product? productForEntry(StockLedgerEntry entry) {
     final lowerName = entry.product.trim().toLowerCase();
@@ -50,6 +69,9 @@ class StockViewModel extends ChangeNotifier {
     final q = _searchQuery.trim().toLowerCase();
     return _entries.where((entry) {
       if (_selectedGodownId != null && entry.godownId != _selectedGodownId) {
+        return false;
+      }
+      if (_onlyLowStock && !isLowStockFactoryRm(entry)) {
         return false;
       }
       if (q.isEmpty) return true;

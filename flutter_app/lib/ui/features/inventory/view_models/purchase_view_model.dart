@@ -154,6 +154,7 @@ class PurchaseViewModel extends ChangeNotifier {
   bool _isSaving = false;
   int? _togglingPurchaseId;
   String _historySearchQuery = '';
+  int? _historyCompanyFilterId;
   String? _errorMessage;
   String? _statusMessage;
   bool _disposed = false;
@@ -165,6 +166,13 @@ class PurchaseViewModel extends ChangeNotifier {
   List<PurchaseRecord> get history => _history;
   List<InwardTripRecord> get inwardTrips => _inwardTrips;
   String get historySearchQuery => _historySearchQuery;
+  int? get historyCompanyFilterId => _historyCompanyFilterId;
+
+  void setHistoryCompanyFilter(int? companyId) {
+    if (_historyCompanyFilterId == companyId) return;
+    _historyCompanyFilterId = companyId;
+    _safeNotify();
+  }
 
   DateTime get tripDate => _tripDate;
   String get tripIsoDate => toIsoCalendarDate(_tripDate);
@@ -250,8 +258,12 @@ class PurchaseViewModel extends ChangeNotifier {
 
   List<PurchaseRecord> get filteredHistory {
     final q = _historySearchQuery.trim().toLowerCase();
-    if (q.isEmpty) return _history;
     return _history.where((p) {
+      if (_historyCompanyFilterId != null &&
+          p.companyProfileId != _historyCompanyFilterId) {
+        return false;
+      }
+      if (q.isEmpty) return true;
       return p.number.toLowerCase().contains(q) ||
           p.supplier.toLowerCase().contains(q) ||
           p.billNo.toLowerCase().contains(q);
