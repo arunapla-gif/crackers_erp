@@ -561,6 +561,17 @@ class _PayrollEntryScreenState extends State<PayrollEntryScreen> {
                               ),
                               child: const Text('Clear Grid'),
                             ),
+                            OutlinedButton.icon(
+                              onPressed: vm.isSaving || vm.employees.isEmpty
+                                  ? null
+                                  : vm.markAllPaid,
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.white,
+                                side: const BorderSide(color: Colors.white30),
+                              ),
+                              icon: const Icon(Icons.done_all_rounded, size: 18),
+                              label: const Text('Mark all Paid'),
+                            ),
                             FilledButton.icon(
                               onPressed: vm.isSaving ? null : _handleSaveAll,
                               style: FilledButton.styleFrom(

@@ -225,6 +225,14 @@ class PayrollViewModel extends ChangeNotifier {
     _safeNotify();
   }
 
+  /// Sets every worksheet row to Paid; nothing is saved until Save.
+  void markAllPaid() {
+    _rowsByEmpId = _rowsByEmpId.map(
+      (id, row) => MapEntry(id, row.copyWith(status: 'Paid')),
+    );
+    _safeNotify();
+  }
+
   Future<bool> calculateContractualWages() async {
     if (_startDate == null || _endDate == null) {
       _errorMessage = 'Please select a Payout Date first.';
