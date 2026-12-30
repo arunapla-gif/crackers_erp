@@ -164,7 +164,7 @@ class PayrollViewModel extends ChangeNotifier {
         deduction: 0.0,
         advanceBalance: emp.advanceBalance,
         netSalary: basic,
-        status: 'Paid',
+        status: 'Pending',
       );
     }
     _rowsByEmpId = nextRows;
