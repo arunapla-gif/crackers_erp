@@ -2574,7 +2574,7 @@ app.get('/api/customer-ledger', async (req, res) => {
       (await canAccessModule(req, 'customers', 'view'));
     if (!allowed) return res.status(403).json({ error: 'Access denied.' });
 
-    const [customers, dispatches, payments] = await Promise.all([
+    const [customers, dispatches, payments, paidByCustomer] = await Promise.all([
       prisma.customer.findMany({
         where: { status: 'Active' },
         orderBy: { name: 'asc' },
@@ -2596,7 +2596,12 @@ app.get('/api/customer-ledger', async (req, res) => {
       prisma.customerPayment.findMany({
         orderBy: [{ date: 'desc' }, { id: 'desc' }],
         include: { customer: { select: { id: true, name: true, city: true } } },
-        take: 100
+        take: 100 // only the recent list; totals below count every payment
+      }),
+      prisma.customerPayment.groupBy({
+        by: ['customerId'],
+        _sum: { amount: true },
+        _max: { date: true }
       })
     ]);
 
@@ -2614,10 +2619,9 @@ app.get('/api/customer-ledger', async (req, res) => {
       if (!lastDispMap.has(cid)) lastDispMap.set(cid, d.date);
     }
 
-    for (const p of payments) {
-      const cid = p.customerId;
-      paidMap.set(cid, (paidMap.get(cid) || 0) + Number(p.amount || 0));
-      if (!lastPayMap.has(cid)) lastPayMap.set(cid, p.date);
+    for (const p of paidByCustomer) {
+      paidMap.set(p.customerId, Number(p._sum.amount || 0));
+      lastPayMap.set(p.customerId, p._max.date);
     }
 
     let totalReceivable = 0;
