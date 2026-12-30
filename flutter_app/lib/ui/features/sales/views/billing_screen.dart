@@ -194,7 +194,9 @@ class _BillingScreenState extends State<BillingScreen> {
         );
 
         return ErpScreenScaffold(
-          title: '${docMeta.title} • ${vm.header.series}${vm.header.number}',
+          title: '${vm.header.series}${vm.header.number}'.isEmpty
+              ? docMeta.title
+              : '${docMeta.title} • ${vm.header.series}${vm.header.number}',
           body: vm.isLoading && vm.products.isEmpty
               ? const Center(child: CircularProgressIndicator())
               : SingleChildScrollView(
@@ -1481,7 +1483,7 @@ class _BillingChargeRowWidgetState extends State<_BillingChargeRowWidget> {
                   controller: _invNoCtrl,
                   onChanged: (v) => widget.onUpdate(number: v),
                   decoration: const InputDecoration(
-                    labelText: 'Fetch Past Invoice Tax (e.g. SGFI0001)',
+                    labelText: 'Fetch Past Invoice Tax (bill number)',
                   ),
                 ),
               ),

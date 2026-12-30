@@ -533,9 +533,12 @@ class BillingViewModel extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final lookupNo = (target.series.isNotEmpty &&
-            RegExp(r'^\d+$').hasMatch(rawNum))
-        ? '${target.series}$rawNum'
+    // A bare number means a bill in the chosen company's series.
+    final series = target.series.isEmpty || target.series == 'SGFI'
+        ? _header.series
+        : target.series;
+    final lookupNo = (series.isNotEmpty && RegExp(r'^\d+$').hasMatch(rawNum))
+        ? '$series$rawNum'
         : rawNum;
 
     _errorMessage = null;

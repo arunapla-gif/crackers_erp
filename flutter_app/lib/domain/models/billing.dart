@@ -104,7 +104,7 @@ class AdditionalChargeRow {
     this.type = 'AMOUNT',
     this.value = 0,
     this.amount = 0,
-    this.series = 'SGFI',
+    this.series = '',
     this.number = '',
   });
 
@@ -151,7 +151,7 @@ class AdditionalChargeRow {
       type: (json['type'] ?? 'AMOUNT').toString(),
       value: parseDouble(json['value']),
       amount: parseDouble(json['amount']),
-      series: (json['series'] ?? 'SGFI').toString(),
+      series: (json['series'] ?? '').toString(),
       number: (json['number'] ?? '').toString(),
     );
   }
@@ -194,8 +194,8 @@ class BillingTotals {
 class BillingHeader {
   const BillingHeader({
     required this.date,
-    this.series = 'SGFI',
-    this.number = '0001',
+    this.series = '',
+    this.number = '',
     this.customer = '',
     this.customerAddress = '',
     this.vehicleNo = '',
@@ -257,10 +257,13 @@ class BillingHeader {
   }
 
   factory BillingHeader.fromJson(Map<String, dynamic> json) {
+    // Old drafts hold the 'SGFI' placeholder with no company chosen.
+    final placeholder =
+        json['companyProfileId'] == null && json['series'] == 'SGFI';
     return BillingHeader(
       date: parseOptionalString(json['date']) ?? toIsoCalendarDate(DateTime.now()),
-      series: (json['series'] ?? 'SGFI').toString(),
-      number: (json['number'] ?? '0001').toString(),
+      series: placeholder ? '' : (json['series'] ?? '').toString(),
+      number: placeholder ? '' : (json['number'] ?? '').toString(),
       customer: (json['customer'] ?? '').toString(),
       customerAddress: (json['customerAddress'] ?? '').toString(),
       vehicleNo: (json['vehicleNo'] ?? '').toString(),

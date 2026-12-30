@@ -143,7 +143,7 @@ class AppRouter {
                   authViewModel: authViewModel,
                   productionViewModel: productionViewModel,
                   activeDocType: billingViewModel.docType,
-                  activeDocNumber: activeNum.isEmpty ? 'SGFI-0001' : activeNum,
+                  activeDocNumber: activeNum,
                   onSelectDocType: billingViewModel.setDocType,
                   child: child,
                 );

@@ -92,7 +92,7 @@ class ErpRouteMeta {
 ErpRouteMeta resolveRouteMeta(
   String location, {
   String activeDocType = 'INV',
-  String activeDocNumber = 'SGFI-0001',
+  String activeDocNumber = '',
 }) {
   if (location.startsWith('/itc-consolidation')) {
     return const ErpRouteMeta(
@@ -116,7 +116,7 @@ ErpRouteMeta resolveRouteMeta(
     };
     return ErpRouteMeta(
       title: 'Billing',
-      badge: '$prefix • $activeDocNumber',
+      badge: activeDocNumber.isEmpty ? prefix : '$prefix • $activeDocNumber',
       section: ErpSection.sales,
     );
   }
@@ -330,7 +330,7 @@ class ErpShellScaffold extends StatefulWidget {
     required this.authViewModel,
     required this.productionViewModel,
     this.activeDocType = 'INV',
-    this.activeDocNumber = 'SGFI-0001',
+    this.activeDocNumber = '',
     this.onSelectDocType,
     super.key,
   });
