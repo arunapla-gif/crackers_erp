@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:crackers_erp/core/theme/erp_theme.dart';
 import 'package:crackers_erp/core/utils/inr_formatter.dart';
+import 'package:crackers_erp/domain/models/json_helpers.dart';
 
 /// Fields side by side in the given proportions.
 class PurchaseFieldRow extends StatelessWidget {
@@ -73,22 +74,22 @@ class PurchaseFigure extends StatelessWidget {
 }
 
 /// Adds quantities unit by unit, so Kg and Pcs are never mixed into one number.
-String quantityByUnit(Iterable<(int, String)> lines) {
-  final totals = <String, int>{};
+String quantityByUnit(Iterable<(num, String)> lines) {
+  final totals = <String, num>{};
   for (final (qty, unit) in lines) {
     totals.update(unit.trim(), (sum) => sum + qty, ifAbsent: () => qty);
   }
   if (totals.isEmpty) return '0';
   return totals.entries
-      .map((e) => '${formatIndianCount(e.value)} ${e.key}'.trim())
+      .map((e) => '${formatIndianCount(roundQty(e.value))} ${e.key}'.trim())
       .join(' + ');
 }
 
 /// "5 Drum × 20 each", with any loose quantity after it.
-String? bundleDetail(int qty, int perPack, String packUnit) {
+String? bundleDetail(num qty, int perPack, String packUnit) {
   if (perPack <= 1 || qty <= 0) return null;
   final packs = qty ~/ perPack;
-  final loose = qty % perPack;
+  final loose = roundQty(qty % perPack);
   return [
     if (packs > 0) '${formatIndianCount(packs)} $packUnit × $perPack each',
     if (loose > 0) '$loose loose',

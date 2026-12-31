@@ -21,6 +21,23 @@ int parseInt(Object? value, {int fallback = 0}) {
   return fallback;
 }
 
+/// Stock quantity: whole numbers stay whole, Kg may carry up to 3 decimals.
+num roundQty(num value) {
+  final rounded = (value * 1000).round() / 1000;
+  return rounded == rounded.truncate() ? rounded.truncate() : rounded;
+}
+
+/// Only weight and length units can be split.
+bool allowsFraction(String unit) => const {
+  'kg',
+  'kgs',
+  'ltr',
+  'mtr',
+}.contains(unit.trim().toLowerCase());
+
+num parseQty(Object? value, {num fallback = 0}) =>
+    roundQty(value is num ? value : num.tryParse('${value ?? ''}'.trim()) ?? fallback);
+
 String? parseOptionalString(Object? value) {
   if (value == null) return null;
   final str = value.toString().trim();

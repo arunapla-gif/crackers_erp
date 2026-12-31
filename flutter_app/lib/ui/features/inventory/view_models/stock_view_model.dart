@@ -1,3 +1,4 @@
+import 'package:crackers_erp/domain/models/json_helpers.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:crackers_erp/data/models/api_exceptions.dart';
@@ -83,8 +84,8 @@ class StockViewModel extends ChangeNotifier {
   double get totalStockValue =>
       filteredEntries.fold(0.0, (sum, item) => sum + item.value);
 
-  int get totalStockQty =>
-      filteredEntries.fold(0, (sum, item) => sum + item.qty);
+  num get totalStockQty =>
+      roundQty(filteredEntries.fold<num>(0, (sum, item) => sum + item.qty));
 
   Future<void> loadAll() async {
     _isLoading = true;

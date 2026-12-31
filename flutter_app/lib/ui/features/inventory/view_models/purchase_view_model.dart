@@ -54,12 +54,12 @@ class PurchaseLineDraft {
   int? productId;
   String productCode;
   String productName;
-  int packs;
-  int looseQty;
+  num packs;
+  num looseQty;
   int qtyPerPack;
   String packUnit;
   String pricingUnit;
-  int qty;
+  num qty;
   double rate;
   double amount;
   double discount;
@@ -73,7 +73,7 @@ class PurchaseLineDraft {
     final safePacks = packs < 0 ? 0 : packs;
     final safePerPack = qtyPerPack < 1 ? 1 : qtyPerPack;
     final safeLoose = (safePerPack > 1 && looseQty > 0) ? looseQty : 0;
-    qty = (safePacks * safePerPack) + safeLoose;
+    qty = roundQty((safePacks * safePerPack) + safeLoose);
     amount = double.parse((qty * rate).toStringAsFixed(2));
     final taxable = math.max(0.0, amount - discount);
     taxAmt = double.parse((taxable * taxRate / 100.0).toStringAsFixed(2));
@@ -85,7 +85,7 @@ class PurchaseLineDraft {
       'godownId': godownId,
       'productId': productId,
       'product': productName.trim(),
-      'packs': packs,
+      'packs': packs.floor(),
       'looseQty': isBundled ? looseQty : 0,
       'qtyPerPack': qtyPerPack,
       'pack_unit': packUnit,
@@ -315,7 +315,8 @@ class PurchaseViewModel extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   String? get statusMessage => _statusMessage;
 
-  int get totalQty => _rows.fold(0, (sum, r) => sum + r.qty);
+  num get totalQty =>
+      roundQty(_rows.fold<num>(0, (sum, r) => sum + r.qty));
   double get subtotal => _rows.fold(0.0, (sum, r) => sum + r.amount);
   double get totalDiscount => _rows.fold(0.0, (sum, r) => sum + r.discount);
   double get totalTax => _rows.fold(0.0, (sum, r) => sum + r.taxAmt);
@@ -538,7 +539,7 @@ class PurchaseViewModel extends ChangeNotifier {
   void updateRowNumbers(
     int localId, {
     int? packs,
-    int? looseQty,
+    num? looseQty,
     int? qtyPerPack,
     double? rate,
     double? discount,
@@ -556,14 +557,14 @@ class PurchaseViewModel extends ChangeNotifier {
     _safeNotify();
   }
 
-  void updateRowTotalQty(int localId, int totalQty) {
+  void updateRowTotalQty(int localId, num totalQty) {
     final row = _findRow(localId);
     if (row == null) return;
     final safeTotal = totalQty < 0 ? 0 : totalQty;
     final perPack = row.qtyPerPack < 1 ? 1 : row.qtyPerPack;
     if (perPack > 1) {
       row.packs = safeTotal ~/ perPack;
-      row.looseQty = safeTotal % perPack;
+      row.looseQty = roundQty(safeTotal % perPack);
     } else {
       row.packs = safeTotal;
       row.looseQty = 0;
@@ -620,22 +621,22 @@ class PurchaseViewModel extends ChangeNotifier {
           productName: item.product,
         );
         int perPack = 1;
-        int resolvedPacks = item.qty;
-        int resolvedLoose = 0;
+        num resolvedPacks = item.qty;
+        num resolvedLoose = 0;
 
         if (matchedRm != null && matchedRm.unitQty > 1) {
           perPack = matchedRm.unitQty;
           if (item.packs >= 0 && item.packs * perPack <= item.qty) {
             resolvedPacks = item.packs;
-            resolvedLoose = item.qty - (item.packs * perPack);
+            resolvedLoose = roundQty(item.qty - (item.packs * perPack));
           } else {
             resolvedPacks = item.qty ~/ perPack;
-            resolvedLoose = item.qty % perPack;
+            resolvedLoose = roundQty(item.qty % perPack);
           }
         } else if (item.packs > 0 &&
             item.qty >= item.packs &&
             item.qty % item.packs == 0) {
-          perPack = math.max(1, item.qty ~/ item.packs);
+          perPack = math.max(1, item.qty ~/ item.packs).toInt();
           resolvedPacks = perPack > 1 ? item.packs : item.qty;
           resolvedLoose = 0;
         }

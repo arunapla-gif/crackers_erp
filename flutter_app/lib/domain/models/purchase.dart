@@ -29,7 +29,7 @@ class PurchaseItemEntry {
   final int packs;
   final String? packUnit;
   final String? pricingUnit;
-  final int qty;
+  final num qty;
   final double rate;
   final double amount;
   final double discount;
@@ -48,7 +48,7 @@ class PurchaseItemEntry {
       final usedPacks = (packs >= 0 && packs * unitQty <= qty)
           ? packs
           : (qty ~/ unitQty);
-      final loose = qty - (usedPacks * unitQty);
+      final loose = roundQty(qty - (usedPacks * unitQty));
       final String breakdown;
       if (usedPacks > 0 && loose > 0) {
         breakdown = '$usedPacks $pUnit + $loose Loose';
@@ -71,7 +71,7 @@ class PurchaseItemEntry {
     int? packs,
     String? packUnit,
     String? pricingUnit,
-    int? qty,
+    num? qty,
     double? rate,
     double? amount,
     double? discount,
@@ -111,7 +111,7 @@ class PurchaseItemEntry {
       packs: parseInt(json['packs']),
       packUnit: parseOptionalString(json['pack_unit']),
       pricingUnit: parseOptionalString(json['pricing_unit']),
-      qty: parseInt(json['qty']),
+      qty: parseQty(json['qty']),
       rate: parseDouble(json['rate']),
       amount: parseDouble(json['amount']),
       discount: parseDouble(json['discount']),
@@ -171,7 +171,7 @@ class PurchaseRecord {
   final String supplier;
   final String? supplierAddress;
   final String billNo;
-  final int qty;
+  final num qty;
   final double subtotal;
   final double tax;
   final double cgst;
@@ -207,7 +207,7 @@ class PurchaseRecord {
       supplier: (json['supplier'] ?? '').toString(),
       supplierAddress: parseOptionalString(json['supplierAddress']),
       billNo: (json['billNo'] ?? '').toString(),
-      qty: parseInt(json['qty']),
+      qty: parseQty(json['qty']),
       subtotal: parseDouble(json['subtotal']),
       tax: parseDouble(json['tax']),
       cgst: parseDouble(json['cgst']),
@@ -382,7 +382,7 @@ class StockLedgerEntry {
   final Godown? godown;
   final int? productId;
   final String product;
-  final int qty;
+  final num qty;
   final double value;
   final double avgRate;
 
@@ -394,7 +394,7 @@ class StockLedgerEntry {
       godown: gRaw is Map<String, dynamic> ? Godown.fromJson(gRaw) : null,
       productId: json['productId'] == null ? null : parseInt(json['productId']),
       product: (json['product'] ?? '').toString(),
-      qty: parseInt(json['qty']),
+      qty: parseQty(json['qty']),
       value: parseDouble(json['value']),
       avgRate: parseDouble(json['avgRate']),
     );
@@ -422,7 +422,7 @@ class StockTransferItemRecord {
   final String? toGodownName;
   final int? productId;
   final String product;
-  final int qty;
+  final num qty;
   final double rate;
   final double value;
 
@@ -441,7 +441,7 @@ class StockTransferItemRecord {
           : null,
       productId: json['productId'] == null ? null : parseInt(json['productId']),
       product: (json['product'] ?? '').toString(),
-      qty: parseInt(json['qty']),
+      qty: parseQty(json['qty']),
       rate: parseDouble(json['rate']),
       value: parseDouble(json['value']),
     );
@@ -483,7 +483,7 @@ class StockTransferRecord {
   final Vehicle? vehicle;
   final String? driverName;
   final String? remarks;
-  final int qty;
+  final num qty;
   final double freightCharge;
   final double unloadingCharge;
   final int? inwardTripId;
@@ -514,7 +514,7 @@ class StockTransferRecord {
       inwardTripId: json['inwardTripId'] == null
           ? null
           : parseInt(json['inwardTripId']),
-      qty: parseInt(json['qty']),
+      qty: parseQty(json['qty']),
       freightCharge: parseDouble(json['freightCharge']),
       unloadingCharge: parseDouble(json['unloadingCharge']),
       items: items,

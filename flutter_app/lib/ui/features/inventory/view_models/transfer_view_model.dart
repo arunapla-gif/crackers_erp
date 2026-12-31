@@ -40,13 +40,13 @@ class TransferLineDraft {
   int? productId;
   String productCode;
   String productName;
-  int packs;
-  int looseQty;
+  num packs;
+  num looseQty;
   int qtyPerPack;
   String packUnit;
   String baseUnit;
   bool isBundledRm;
-  int qty;
+  num qty;
   double rate;
   double value;
 
@@ -68,14 +68,14 @@ class TransferLineDraft {
     final safePerPack = qtyPerPack < 1 ? 1 : qtyPerPack;
     if (isBundledRm && safePerPack > 1) {
       packs = safeQty ~/ safePerPack;
-      looseQty = safeQty % safePerPack;
+      looseQty = roundQty(safeQty % safePerPack);
     } else {
       packs = safeQty;
       looseQty = 0;
     }
   }
 
-  String formatBreakdown(int amount) {
+  String formatBreakdown(num amount) {
     final unitLabel = baseUnit.trim().isNotEmpty ? baseUnit.trim() : 'Qty';
     if (!isBundledRm || qtyPerPack <= 1) {
       return '$amount $unitLabel';
@@ -84,7 +84,7 @@ class TransferLineDraft {
       return '0 $unitLabel';
     }
     final b = amount ~/ qtyPerPack;
-    final l = amount % qtyPerPack;
+    final l = roundQty(amount % qtyPerPack);
     final pLabel = packUnit.trim().isNotEmpty ? packUnit.trim() : 'Pack';
     final parts = [
       if (b > 0) '$b $pLabel × $qtyPerPack',
@@ -168,7 +168,8 @@ class TransferViewModel extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   String? get statusMessage => _statusMessage;
 
-  int get totalQty => _rows.fold(0, (sum, r) => sum + r.qty);
+  num get totalQty =>
+      roundQty(_rows.fold<num>(0, (sum, r) => sum + r.qty));
   double get totalValue => _rows.fold(0.0, (sum, r) => sum + r.value);
 
   static String _generateNumber() {
@@ -194,7 +195,7 @@ class TransferViewModel extends ChangeNotifier {
     return null;
   }
 
-  int stockQtyInGodown(int godownId, Product product) {
+  num stockQtyInGodown(int godownId, Product product) {
     final lowerName = product.name.trim().toLowerCase();
     for (final s in _stockLedger) {
       if (s.godownId == godownId &&
@@ -206,15 +207,15 @@ class TransferViewModel extends ChangeNotifier {
     return 0;
   }
 
-  int availableQtyForRow(TransferLineDraft row) =>
+  num availableQtyForRow(TransferLineDraft row) =>
       sourceStockForRow(row)?.qty ?? 0;
 
-  int otherRowsCommittedQty(TransferLineDraft row) {
+  num otherRowsCommittedQty(TransferLineDraft row) {
     if (row.fromGodownId == null || row.productName.trim().isEmpty) {
       return 0;
     }
     final lowerName = row.productName.trim().toLowerCase();
-    int total = 0;
+    num total = 0;
     for (final other in _rows) {
       if (other.localId == row.localId) continue;
       if (other.fromGodownId == row.fromGodownId &&
@@ -225,8 +226,8 @@ class TransferViewModel extends ChangeNotifier {
     return total;
   }
 
-  int effectiveAvailableForRow(TransferLineDraft row) =>
-      math.max(0, availableQtyForRow(row) - otherRowsCommittedQty(row));
+  num effectiveAvailableForRow(TransferLineDraft row) =>
+      roundQty(math.max(0, availableQtyForRow(row) - otherRowsCommittedQty(row)));
 
   List<Product> selectableProductsForRow(TransferLineDraft row) {
     final nonWip = _products.where((p) => !p.isWip && p.isActive).toList();
@@ -363,7 +364,7 @@ class TransferViewModel extends ChangeNotifier {
     _safeNotify();
   }
 
-  void updateRowPackLoose(int localId, {int? packs, int? looseQty}) {
+  void updateRowPackLoose(int localId, {int? packs, num? looseQty}) {
     final row = _findRow(localId);
     if (row == null) return;
     if (packs != null) row.packs = packs < 0 ? 0 : packs;
@@ -372,7 +373,7 @@ class TransferViewModel extends ChangeNotifier {
     _safeNotify();
   }
 
-  void updateRowQty(int localId, int qty) {
+  void updateRowQty(int localId, num qty) {
     final row = _findRow(localId);
     if (row == null) return;
     row.qty = qty < 0 ? 0 : qty;
@@ -406,7 +407,7 @@ class TransferViewModel extends ChangeNotifier {
       return false;
     }
 
-    final cumulativeBySourceAndProduct = <String, int>{};
+    final cumulativeBySourceAndProduct = <String, num>{};
 
     for (final row in _rows) {
       if (row.fromGodownId == null || row.toGodownId == null) {

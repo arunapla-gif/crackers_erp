@@ -15,7 +15,7 @@ class Godown {
   final String name;
   final String status;
   final int stockLines;
-  final int totalQty;
+  final num totalQty;
   final bool isProtected;
   final bool canDelete;
 
@@ -30,7 +30,7 @@ class Godown {
       name: parsedName,
       status: parseOptionalString(json['status']) ?? 'Active',
       stockLines: parseInt(json['stockLines']),
-      totalQty: parseInt(json['totalQty']),
+      totalQty: parseQty(json['totalQty']),
       isProtected:
           json['isProtected'] == true ||
           parsedName.toLowerCase() == 'factory ready stock',

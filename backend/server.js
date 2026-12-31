@@ -15,6 +15,11 @@ const ewayMonitor = require('./services/eway_monitor');
 const app = express();
 const prisma = new PrismaClient();
 
+// Stock quantities may carry Kg fractions; keep them to 3 decimals.
+function roundQty(value) {
+  return Math.round((Number(value) || 0) * 1000) / 1000;
+}
+
 app.set('trust proxy', 1);
 app.use(compression());
 app.use(cors());
@@ -783,7 +788,7 @@ app.post('/api/products', async (req, res) => {
               where: { godownId_product: { godownId: row.godownId, product: cleanName } }
             });
             if (conflict && conflict.id !== row.id) {
-              const mergedQty = conflict.qty + row.qty;
+              const mergedQty = roundQty(conflict.qty + row.qty);
               const mergedValue = Number((parseFloat(conflict.value) + parseFloat(row.value)).toFixed(2));
               await tx.stockLedger.update({
                 where: { id: conflict.id },
@@ -1725,7 +1730,7 @@ app.post('/api/purchases', async (req, res) => {
                 `Cannot edit ${oldPurchase.number}: "${oldItem.product}" only has ${stock?.qty || 0} left in stock (need ${oldItem.qty} to reverse).`
               );
             }
-            const newQty = stock.qty - oldItem.qty;
+            const newQty = roundQty(stock.qty - oldItem.qty);
             const oldNetCost = getPurchaseLineNetCost(oldItem);
             const newValue = Math.max(0, parseFloat(stock.value) - oldNetCost);
             await tx.stockLedger.update({
@@ -1825,7 +1830,7 @@ app.post('/api/purchases', async (req, res) => {
           });
 
           if (existingStock) {
-            const newQty = existingStock.qty + item.qty;
+            const newQty = roundQty(existingStock.qty + item.qty);
             const newValue = parseFloat(existingStock.value) + netCost;
             const newAvgRate = newQty > 0 ? newValue / newQty : 0;
             await tx.stockLedger.update({
@@ -1904,7 +1909,7 @@ app.post('/api/purchases/:id/status', async (req, res) => {
               `Cannot disable ${purchase.number}: "${item.product}" only has ${stock?.qty || 0} left in stock (need ${item.qty} to reverse).`
             );
           }
-          const newQty = stock.qty - item.qty;
+          const newQty = roundQty(stock.qty - item.qty);
           const newValue = Math.max(0, parseFloat(stock.value) - netCost);
           await tx.stockLedger.update({
             where: { id: stock.id },
@@ -1915,7 +1920,7 @@ app.post('/api/purchases/:id/status', async (req, res) => {
             }
           });
         } else if (stock) {
-          const newQty = stock.qty + item.qty;
+          const newQty = roundQty(stock.qty + item.qty);
           const newValue = parseFloat(stock.value) + netCost;
           await tx.stockLedger.update({
             where: { id: stock.id },
@@ -2999,7 +3004,7 @@ app.post('/api/transfers', async (req, res) => {
       for (const rawItem of items) {
         const fromGodownId = parseInt(rawItem.fromGodownId, 10);
         const toGodownId = parseInt(rawItem.toGodownId, 10);
-        const itemQty = parseInt(rawItem.qty, 10);
+        const itemQty = roundQty(parseFloat(rawItem.qty));
         const prodName = String(rawItem.product || '').trim();
 
         if (!fromGodownId || !toGodownId || !prodName || !Number.isFinite(itemQty) || itemQty <= 0) {
@@ -3027,7 +3032,7 @@ app.post('/api/transfers', async (req, res) => {
 
         const unitRate = Number(sourceStock.avgRate || 0);
         const lineValue = Number((unitRate * itemQty).toFixed(2));
-        const nextSrcQty = sourceStock.qty - itemQty;
+        const nextSrcQty = roundQty(sourceStock.qty - itemQty);
         const nextSrcValue = nextSrcQty > 0 ? Math.max(0, Number((parseFloat(sourceStock.value) - lineValue).toFixed(2))) : 0;
 
         await tx.stockLedger.update({
@@ -3039,7 +3044,7 @@ app.post('/api/transfers', async (req, res) => {
           }
         });
 
-        totalQty += itemQty;
+        totalQty = roundQty(totalQty + itemQty);
         preparedItems.push({
           fromGodownId,
           toGodownId,
@@ -3078,7 +3083,7 @@ app.post('/api/transfers', async (req, res) => {
           where: { godownId_product: { godownId: item.toGodownId, product: item.product } }
         });
         if (destStock) {
-          const nextDestQty = destStock.qty + item.qty;
+          const nextDestQty = roundQty(destStock.qty + item.qty);
           const nextDestValue = Number((parseFloat(destStock.value) + landedDestValue).toFixed(2));
           await tx.stockLedger.update({
             where: { id: destStock.id },
@@ -3179,7 +3184,7 @@ app.delete('/api/transfers/:id', async (req, res) => {
         const lineValue = Number(item.value || 0);
         const destReverseValue = Number((lineValue + Number(item.freightShare || 0)).toFixed(2));
         const unitRate = Number(item.rate || 0);
-        const nextDestQty = destStock.qty - item.qty;
+        const nextDestQty = roundQty(destStock.qty - item.qty);
         const nextDestValue = nextDestQty > 0 ? Math.max(0, Number((parseFloat(destStock.value) - destReverseValue).toFixed(2))) : 0;
 
         await tx.stockLedger.update({
@@ -3195,7 +3200,7 @@ app.delete('/api/transfers/:id', async (req, res) => {
           where: { godownId_product: { godownId: item.fromGodownId, product: item.product } }
         });
         if (srcStock) {
-          const nextSrcQty = srcStock.qty + item.qty;
+          const nextSrcQty = roundQty(srcStock.qty + item.qty);
           const nextSrcValue = Number((parseFloat(srcStock.value) + lineValue).toFixed(2));
           await tx.stockLedger.update({
             where: { id: srcStock.id },

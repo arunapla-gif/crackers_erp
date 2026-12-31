@@ -11,7 +11,10 @@ String formatInr(num amount, {bool withSymbol = true, bool decimals = true}) {
   return withSymbol ? '₹$formatted' : formatted;
 }
 
-String formatIndianCount(num count) => _inrIntFormat.format(count);
+String formatIndianCount(num count) {
+  if (count == count.truncate()) return _inrIntFormat.format(count);
+  return NumberFormat('#,##,##0.###', 'en_IN').format(count);
+}
 
 /// Converts a currency amount to Indian English words (Crore/Lakh/Thousand/Hundred)
 /// matching the A4 Tax Invoice print template.

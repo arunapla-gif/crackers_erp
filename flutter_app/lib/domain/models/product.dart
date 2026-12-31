@@ -53,7 +53,7 @@ class Product {
   String get effectiveBaseUnit =>
       unit.trim().isNotEmpty ? unit.trim() : (isRm ? 'Pcs' : 'Case');
 
-  String formatPackBreakdown(int totalQty, {bool includeTotal = true}) {
+  String formatPackBreakdown(num totalQty, {bool includeTotal = true}) {
     final baseUnit = effectiveBaseUnit;
     if (!isBundledRm) {
       return '$totalQty $baseUnit';
@@ -62,7 +62,7 @@ class Product {
       return '0 $baseUnit';
     }
     final bundles = totalQty ~/ unitQty;
-    final loose = totalQty % unitQty;
+    final loose = roundQty(totalQty % unitQty);
     final pUnit = effectivePackUnit;
     final String breakdown;
     if (bundles > 0 && loose > 0) {

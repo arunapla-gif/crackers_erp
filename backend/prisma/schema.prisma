@@ -221,7 +221,7 @@ model Purchase {
   supplier        String
   supplierAddress String?
   billNo          String
-  qty          Int            @default(0)
+  qty          Float            @default(0)
   subtotal     Decimal        @default(0.00) @db.Decimal(12, 2)
   tax          Decimal        @default(0.00) @db.Decimal(12, 2)
   cgst         Decimal        @default(0.00) @db.Decimal(12, 2)
@@ -315,7 +315,7 @@ model PurchaseItem {
   packs        Int      @default(0)
   pack_unit    String?
   pricing_unit String?
-  qty          Int
+  qty          Float
   rate         Decimal  @db.Decimal(10, 2)
   amount       Decimal  @db.Decimal(12, 2)
   discount     Decimal  @default(0.00) @db.Decimal(12, 2)
@@ -336,7 +336,7 @@ model StockLedger {
   godown    Godown   @relation(fields: [godownId], references: [id])
   productId Int?
   product   String
-  qty       Int      @default(0)
+  qty       Float      @default(0)
   value     Decimal  @default(0.00) @db.Decimal(12, 2)
   avgRate   Decimal  @default(0.00) @db.Decimal(10, 2)
   createdAt DateTime @default(now())
@@ -354,7 +354,7 @@ model StockTransfer {
   vehicle         Vehicle?            @relation(fields: [vehicleId], references: [id])
   driverName      String?
   remarks         String?
-  qty             Int                 @default(0)
+  qty             Float                 @default(0)
   freightCharge   Decimal             @default(0.00) @db.Decimal(12, 2)
   unloadingCharge Decimal             @default(0.00) @db.Decimal(12, 2)
   inwardTripId    Int?
@@ -376,7 +376,7 @@ model StockTransferItem {
   toGodown     Godown        @relation("TransferToGodown", fields: [toGodownId], references: [id])
   productId    Int?
   product      String
-  qty          Int
+  qty          Float
   rate         Decimal       @db.Decimal(10, 2)
   value        Decimal       @db.Decimal(12, 2)
   freightShare Decimal       @default(0.00) @db.Decimal(12, 2)

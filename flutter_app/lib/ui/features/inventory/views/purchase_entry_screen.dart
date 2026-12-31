@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import 'package:crackers_erp/domain/models/json_helpers.dart';
+import 'package:crackers_erp/ui/features/inventory/views/qty_input.dart';
 import 'package:intl/intl.dart';
 
 import 'package:crackers_erp/core/theme/erp_theme.dart';
@@ -624,7 +627,7 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
                                               ),
                                           onUpdateNumbers: ({
                                             int? packs,
-                                            int? looseQty,
+                                            num? looseQty,
                                             double? rate,
                                             double? discount,
                                             double? taxRate,
@@ -1751,12 +1754,12 @@ class _PurchaseLineCard extends StatefulWidget {
   final ValueChanged<Godown> onSelectGodown;
   final void Function({
     int? packs,
-    int? looseQty,
+    num? looseQty,
     double? rate,
     double? discount,
     double? taxRate,
   }) onUpdateNumbers;
-  final ValueChanged<int> onUpdateTotalQty;
+  final ValueChanged<num> onUpdateTotalQty;
   final VoidCallback onRemove;
 
   @override
@@ -1805,12 +1808,12 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
 
   void _syncInt(
     TextEditingController ctrl,
-    int value, {
+    num value, {
     bool emptyWhenZero = false,
   }) {
     final text = ctrl.text.trim();
     if (text.isEmpty && value == 0) return;
-    final parsed = int.tryParse(text);
+    final parsed = num.tryParse(text);
     if (parsed != value) {
       final next = (value == 0 && emptyWhenZero) ? '' : '$value';
       ctrl.value = TextEditingValue(
@@ -1977,9 +1980,12 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
                 ),
                 TextField(
                   controller: _looseCtrl,
-                  keyboardType: TextInputType.number,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: qtyFormatters(row.pricingUnit),
                   onChanged: (val) => widget.onUpdateNumbers(
-                    looseQty: int.tryParse(val.trim()) ?? 0,
+                    looseQty: parseQty(val),
                   ),
                   decoration: InputDecoration(
                     labelText: '+ Loose (${row.pricingUnit})',
@@ -1989,10 +1995,11 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
                 ),
                 TextField(
                   controller: _totalQtyCtrl,
-                  keyboardType: TextInputType.number,
-                  onChanged: (val) => widget.onUpdateTotalQty(
-                    int.tryParse(val.trim()) ?? 0,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
                   ),
+                  inputFormatters: qtyFormatters(row.pricingUnit),
+                  onChanged: (val) => widget.onUpdateTotalQty(parseQty(val)),
                   decoration: InputDecoration(
                     labelText: '= Total Qty (${row.pricingUnit})',
                     suffixText: row.pricingUnit,
@@ -2001,10 +2008,11 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
               ] else
                 TextField(
                   controller: _totalQtyCtrl,
-                  keyboardType: TextInputType.number,
-                  onChanged: (val) => widget.onUpdateTotalQty(
-                    int.tryParse(val.trim()) ?? 0,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
                   ),
+                  inputFormatters: qtyFormatters(row.pricingUnit),
+                  onChanged: (val) => widget.onUpdateTotalQty(parseQty(val)),
                   decoration: InputDecoration(
                     labelText: 'Qty (${row.pricingUnit})',
                     suffixText: row.pricingUnit,

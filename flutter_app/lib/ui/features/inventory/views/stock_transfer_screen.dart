@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import 'package:crackers_erp/domain/models/json_helpers.dart';
+import 'package:crackers_erp/ui/features/inventory/views/qty_input.dart';
 import 'package:intl/intl.dart';
 
 import 'package:crackers_erp/core/theme/erp_theme.dart';
@@ -333,7 +336,7 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                                   vm.selectToGodown(row.localId, g),
                               onSelectProduct: (p) =>
                                   vm.selectProduct(row.localId, p),
-                              onPackLooseChanged: ({int? packs, int? looseQty}) =>
+                              onPackLooseChanged: ({int? packs, num? looseQty}) =>
                                   vm.updateRowPackLoose(
                                     row.localId,
                                     packs: packs,
@@ -483,15 +486,15 @@ class _TransferLineCard extends StatefulWidget {
 
   final int index;
   final TransferLineDraft row;
-  final int availableQty;
+  final num availableQty;
   final List<Product> products;
-  final int? Function(Product product) stockQtyLookup;
+  final num? Function(Product product) stockQtyLookup;
   final List<Godown> godowns;
   final ValueChanged<Godown> onSelectFromGodown;
   final ValueChanged<Godown> onSelectToGodown;
   final ValueChanged<Product> onSelectProduct;
-  final void Function({int? packs, int? looseQty}) onPackLooseChanged;
-  final ValueChanged<int> onQtyChanged;
+  final void Function({int? packs, num? looseQty}) onPackLooseChanged;
+  final ValueChanged<num> onQtyChanged;
   final VoidCallback onTransferAll;
   final VoidCallback onRemove;
 
@@ -524,12 +527,12 @@ class _TransferLineCardState extends State<_TransferLineCard> {
 
   void _syncInt(
     TextEditingController ctrl,
-    int value, {
+    num value, {
     bool emptyWhenZero = false,
   }) {
     final text = ctrl.text.trim();
     if (text.isEmpty && value == 0) return;
-    final parsed = int.tryParse(text);
+    final parsed = num.tryParse(text);
     if (parsed != value) {
       final next = (value == 0 && emptyWhenZero) ? '' : '$value';
       ctrl.value = TextEditingValue(
@@ -745,9 +748,12 @@ class _TransferLineCardState extends State<_TransferLineCard> {
                 ),
                 TextField(
                   controller: _looseCtrl,
-                  keyboardType: TextInputType.number,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: qtyFormatters(row.baseUnit),
                   onChanged: (val) => widget.onPackLooseChanged(
-                    looseQty: int.tryParse(val.trim()) ?? 0,
+                    looseQty: parseQty(val),
                   ),
                   decoration: InputDecoration(
                     labelText: '+ Loose (${row.baseUnit})',
@@ -757,9 +763,12 @@ class _TransferLineCardState extends State<_TransferLineCard> {
                 ),
                 TextField(
                   controller: _qtyCtrl,
-                  keyboardType: TextInputType.number,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: qtyFormatters(row.baseUnit),
                   onChanged: (val) =>
-                      widget.onQtyChanged(int.tryParse(val.trim()) ?? 0),
+                      widget.onQtyChanged(parseQty(val)),
                   decoration: InputDecoration(
                     labelText: '= Transfer Qty (${row.baseUnit}) *',
                     suffixText: row.baseUnit,
@@ -771,9 +780,12 @@ class _TransferLineCardState extends State<_TransferLineCard> {
               ] else
                 TextField(
                   controller: _qtyCtrl,
-                  keyboardType: TextInputType.number,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: qtyFormatters(row.baseUnit),
                   onChanged: (val) =>
-                      widget.onQtyChanged(int.tryParse(val.trim()) ?? 0),
+                      widget.onQtyChanged(parseQty(val)),
                   decoration: InputDecoration(
                     labelText: 'Transfer Qty (${row.baseUnit}) *',
                     suffixText: row.baseUnit,

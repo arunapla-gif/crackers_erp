@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:crackers_erp/core/theme/erp_theme.dart';
 import 'package:crackers_erp/core/utils/inr_formatter.dart';
+import 'package:crackers_erp/domain/models/json_helpers.dart';
 
 /// Stock quantity shown big, with the amount small under it. Phones read it as
 /// a sum; wider screens show one labelled box per number.
@@ -15,7 +16,7 @@ class StockQtyView extends StatelessWidget {
     super.key,
   });
 
-  final int total;
+  final num total;
   final String unit;
   final String amount;
 
@@ -29,7 +30,7 @@ class StockQtyView extends StatelessWidget {
   Widget build(BuildContext context) {
     final bundled = perPack > 1;
     final bundles = bundled && total > 0 ? total ~/ perPack : 0;
-    final loose = bundled && total > 0 ? total % perPack : 0;
+    final loose = bundled && total > 0 ? roundQty(total % perPack) : 0;
     final wide = MediaQuery.sizeOf(context).width >= _wideFrom;
 
     return Column(
