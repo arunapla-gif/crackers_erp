@@ -86,13 +86,11 @@ class TransferLineDraft {
     final b = amount ~/ qtyPerPack;
     final l = amount % qtyPerPack;
     final pLabel = packUnit.trim().isNotEmpty ? packUnit.trim() : 'Pack';
-    if (b > 0 && l > 0) {
-      return '$amount $unitLabel ($b $pLabel + $l Loose)';
-    }
-    if (b > 0) {
-      return '$amount $unitLabel ($b $pLabel)';
-    }
-    return '$amount $unitLabel ($l Loose)';
+    final parts = [
+      if (b > 0) '$b $pLabel × $qtyPerPack',
+      if (l > 0) '$l loose',
+    ].join(' + ');
+    return 'Total $amount $unitLabel = $parts';
   }
 
   void recalculateValue() {

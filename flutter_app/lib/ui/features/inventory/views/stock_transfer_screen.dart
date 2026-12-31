@@ -11,6 +11,7 @@ import 'package:crackers_erp/ui/core/erp_crud_widgets.dart';
 import 'package:crackers_erp/ui/core/erp_status_widgets.dart';
 import 'package:crackers_erp/ui/core/searchable_picker.dart';
 import 'package:crackers_erp/ui/features/inventory/view_models/transfer_view_model.dart';
+import 'package:crackers_erp/ui/features/inventory/views/stock_qty_view.dart';
 
 class StockTransferScreen extends StatefulWidget {
   const StockTransferScreen({required this.viewModel, super.key});
@@ -629,18 +630,6 @@ class _TransferLineCardState extends State<_TransferLineCard> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Flexible(
-                    child: Text(
-                      'Value: ${formatInr(row.value)}',
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: ErpTheme.slate900,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
                   IconButton(
                     tooltip: 'Remove Row',
                     onPressed: widget.onRemove,
@@ -653,6 +642,19 @@ class _TransferLineCardState extends State<_TransferLineCard> {
               ),
             ],
           ),
+          if (row.productName.trim().isNotEmpty && row.qty > 0) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerRight,
+              child: StockQtyView(
+                total: row.qty,
+                unit: row.baseUnit,
+                perPack: row.isBundledRm ? row.qtyPerPack : 1,
+                packUnit: row.packUnit,
+                amount: 'Value ${formatInr(row.value)}',
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           ErpResponsiveFormGrid(
             minItemWidth: 200,

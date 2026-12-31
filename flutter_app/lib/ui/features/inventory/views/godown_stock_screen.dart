@@ -6,6 +6,7 @@ import 'package:crackers_erp/ui/core/adaptive_shell.dart';
 import 'package:crackers_erp/ui/core/erp_crud_widgets.dart';
 import 'package:crackers_erp/ui/core/erp_status_widgets.dart';
 import 'package:crackers_erp/ui/features/inventory/view_models/stock_view_model.dart';
+import 'package:crackers_erp/ui/features/inventory/views/stock_qty_view.dart';
 
 class GodownStockScreen extends StatefulWidget {
   const GodownStockScreen({required this.viewModel, super.key});
@@ -198,103 +199,91 @@ class _GodownStockScreenState extends State<GodownStockScreen> {
                     final baseUnitLabel = matchedProduct != null
                         ? matchedProduct.effectiveBaseUnit
                         : '';
-                    final qtyBadgeLabel = baseUnitLabel.isNotEmpty
-                        ? '${formatIndianCount(item.qty)} $baseUnitLabel'
-                        : 'Qty: ${formatIndianCount(item.qty)}';
-                    final bundleBreakdown =
-                        (matchedProduct != null && matchedProduct.isBundledRm)
-                        ? matchedProduct.formatPackBreakdown(
-                            item.qty,
-                            includeTotal: false,
-                          )
-                        : null;
+                    final bundled =
+                        matchedProduct != null && matchedProduct.isBundledRm;
+                    final qtyView = StockQtyView(
+                      total: item.qty,
+                      unit: baseUnitLabel.isNotEmpty ? baseUnitLabel : 'Qty',
+                      perPack: bundled ? matchedProduct.unitQty : 1,
+                      packUnit: matchedProduct?.effectivePackUnit ?? 'Pack',
+                      amount: formatInr(item.value),
+                    );
+                    final isPhone = MediaQuery.sizeOf(context).width < 720;
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       child: Padding(
                         padding: const EdgeInsets.all(14),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            CircleAvatar(
-                              backgroundColor: ErpTheme.godownTealSoft,
-                              child: const Icon(
-                                Icons.inventory_2_outlined,
-                                color: ErpTheme.godownTeal,
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              CircleAvatar(
+                                backgroundColor: ErpTheme.godownTealSoft,
+                                child: const Icon(
+                                  Icons.inventory_2_outlined,
+                                  color: ErpTheme.godownTeal,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item.product,
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w800,
-                                      color: ErpTheme.slate900,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.product,
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                        color: ErpTheme.slate900,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 4,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      ErpBadge(
-                                        label: item.godown?.name ??
-                                            'Godown #${item.godownId}',
-                                        backgroundColor: ErpTheme.godownTealSoft,
-                                        foregroundColor: ErpTheme.godownTealDark,
-                                      ),
-                                      if (vm.isLowStockFactoryRm(item))
-                                        const ErpBadge(
-                                          label: 'LOW STOCK',
-                                          backgroundColor: Color(0xFFFEE2E2),
-                                          foregroundColor: Color(0xFFB91C1C),
-                                        ),
-                                      if (bundleBreakdown != null)
+                                    const SizedBox(height: 4),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
                                         ErpBadge(
-                                          label: bundleBreakdown,
-                                          backgroundColor:
-                                              ErpTheme.purchasesOrangeSoft,
-                                          foregroundColor:
-                                              ErpTheme.purchasesOrangeDark,
+                                          label: item.godown?.name ??
+                                              'Godown #${item.godownId}',
+                                          backgroundColor: ErpTheme.godownTealSoft,
+                                          foregroundColor: ErpTheme.godownTealDark,
                                         ),
-                                      Text(
-                                        'Avg Rate: ${formatInr(item.avgRate)}${baseUnitLabel.isNotEmpty ? '/$baseUnitLabel' : ''}',
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: ErpTheme.slate500,
+                                        if (vm.isLowStockFactoryRm(item))
+                                          const ErpBadge(
+                                            label: 'LOW STOCK',
+                                            backgroundColor: Color(0xFFFEE2E2),
+                                            foregroundColor: Color(0xFFB91C1C),
+                                          ),
+                                        Text(
+                                          'Avg Rate: ${formatInr(item.avgRate)}${baseUnitLabel.isNotEmpty ? '/$baseUnitLabel' : ''}',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: ErpTheme.slate500,
+                                          ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 10),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                ErpBadge(
-                                  label: qtyBadgeLabel,
-                                  backgroundColor: ErpTheme.slate100,
-                                  foregroundColor: ErpTheme.slate900,
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  formatInr(item.value),
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w900,
-                                    color: ErpTheme.godownTealDark,
-                                  ),
-                                ),
+                              if (!isPhone) ...[
+                                const SizedBox(width: 10),
+                                qtyView,
                               ],
-                            ),
+                            ],
+                          ),
+                            if (isPhone) ...[
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: qtyView,
+                              ),
+                            ],
                           ],
                         ),
                       ),

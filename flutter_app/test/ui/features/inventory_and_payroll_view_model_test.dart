@@ -557,7 +557,7 @@ void main() {
       transferVm.updateRowPackLoose(tRowId, packs: 7, looseQty: 10);
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Avail: 518 Pcs (10 Bundle + 18 Loose)'), findsOneWidget);
+      expect(find.textContaining('Avail: Total 518 Pcs = 10 Bundle × 50 + 18 loose'), findsOneWidget);
       expect(find.textContaining('Transfer All (518)'), findsOneWidget);
       expect(find.textContaining('Remaining in'), findsOneWidget);
       expect(tester.takeException(), isNull);
