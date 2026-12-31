@@ -4,14 +4,14 @@ const TEMP = 'flutter-temp-cache';
 const CACHE_NAME = 'flutter-app-cache';
 
 const RESOURCES = {"favicon%203.png": "5dcef449791fa27946b3d35ad8803796",
-"flutter_bootstrap.js": "70be75c3bba624d09139b3f046840c51",
+"flutter_bootstrap.js": "c945ab260c310c32d1d61641a7851e53",
 "favicon%202.png": "5dcef449791fa27946b3d35ad8803796",
-"version.json": "8457cea157c65b28db2619a6a5babe97",
+"version.json": "0055512bdc72b9e61f8f6b5cae136b7b",
 "index.html": "3cec188acf015e6bb1abcd58717a166c",
 "/": "3cec188acf015e6bb1abcd58717a166c",
 "main.dart%203.js": "607ef6152859fc0107d85f8a6736e901",
 "flutter%202.js": "24bc71911b75b5f8135c949e27a2984e",
-"main.dart.js": "8df76cd41cb734566ecef831fdeff52a",
+"main.dart.js": "53c060a901c279dc68138fe622ee34b6",
 "flutter.js": "24bc71911b75b5f8135c949e27a2984e",
 "main.dart%202.js": "5af9a525ee3c4116cccef1087cc0f9ef",
 "flutter%203.js": "24bc71911b75b5f8135c949e27a2984e",
