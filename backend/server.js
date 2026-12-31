@@ -1809,7 +1809,8 @@ app.post('/api/purchases', async (req, res) => {
           rate: item.rate,
           amount: item.amount,
           discount: item.discount || 0,
-          tax_rate: item.tax_rate || 18,
+          // 0% is a real rate; only a missing rate falls back to 18.
+          tax_rate: Number.isFinite(parseFloat(item.tax_rate)) ? parseFloat(item.tax_rate) : 18,
           tax_amt: item.tax_amt || 0,
           net_amount: item.net_amount || item.amount
         }))

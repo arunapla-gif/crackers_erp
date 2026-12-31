@@ -657,7 +657,10 @@ class PurchaseViewModel extends ChangeNotifier {
           rate: item.rate,
           amount: item.amount,
           discount: item.discount,
-          taxRate: item.taxRate,
+          // Older 0% bills were stored as 18% with no tax amount.
+          taxRate: item.taxAmt == 0 && item.amount > item.discount
+              ? 0
+              : item.taxRate,
           taxAmt: item.taxAmt,
           netAmt: item.netAmount > 0 ? item.netAmount : item.amount,
         );
