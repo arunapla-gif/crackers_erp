@@ -13,6 +13,7 @@ import 'package:crackers_erp/ui/core/erp_crud_widgets.dart';
 import 'package:crackers_erp/ui/core/erp_status_widgets.dart';
 import 'package:crackers_erp/ui/core/searchable_picker.dart';
 import 'package:crackers_erp/ui/features/inventory/view_models/purchase_view_model.dart';
+import 'package:crackers_erp/ui/features/inventory/views/purchase_layout_widgets.dart';
 
 class PurchaseEntryScreen extends StatefulWidget {
   const PurchaseEntryScreen({required this.viewModel, super.key});
@@ -330,10 +331,9 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
                             Card(
                               child: Padding(
                                 padding: const EdgeInsets.all(16),
-                                child: ErpResponsiveFormGrid(
-                                  minItemWidth: 230,
-                                  children: [
-                                    InputDecorator(
+                                child: LayoutBuilder(
+                                  builder: (context, box) {
+                                    final Widget numberField = InputDecorator(
                                       decoration: const InputDecoration(
                                         labelText: 'Purchase No',
                                         prefixIcon: Icon(
@@ -348,13 +348,13 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
                                           color: ErpTheme.slate900,
                                         ),
                                       ),
-                                    ),
-                                    InkWell(
+                                    );
+                                    final Widget dateField = InkWell(
                                       onTap: _pickDate,
                                       borderRadius: BorderRadius.circular(14),
                                       child: InputDecorator(
                                         decoration: const InputDecoration(
-                                          labelText: 'Purchase Date',
+                                          labelText: 'Date',
                                           prefixIcon: Icon(
                                             Icons.calendar_today_outlined,
                                             size: 18,
@@ -370,8 +370,8 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
                                           ),
                                         ),
                                       ),
-                                    ),
-                                    SearchablePickerField<Supplier>(
+                                    );
+                                    final Widget supplierField = SearchablePickerField<Supplier>(
                                       label: 'Supplier *',
                                       displayText: vm.supplierName,
                                       value: matchedSupplier,
@@ -394,13 +394,93 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
                                       },
                                       onClear: () =>
                                           vm.setCustomSupplierName(''),
-                                    ),
-                                    if (matchedSupplier != null &&
-                                        matchedSupplier
-                                                .allDispatchAddresses
-                                                .length >
-                                            1)
-                                      DropdownButtonFormField<String>(
+                                    );
+                                    final Widget billField = TextField(
+                                      controller: _billNoCtrl,
+                                      onChanged: vm.setBillNo,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Bill No',
+                                        hintText: 'e.g. INV-442',
+                                      ),
+                                    );
+                                    final Widget entityField = DropdownButtonFormField<int?>(
+                                            initialValue: vm.companyProfileId,
+                                            isExpanded: true,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Purchased By Entity',
+                                              isDense: true,
+                                            ),
+                                            items: const [
+                                              DropdownMenuItem<int?>(
+                                                value: null,
+                                                child: Text('General / Unspecified', overflow: TextOverflow.ellipsis),
+                                              ),
+                                              DropdownMenuItem<int?>(
+                                                value: 1,
+                                                child: Text('ARUNACHALAM AGENCY (AA)', overflow: TextOverflow.ellipsis),
+                                              ),
+                                              DropdownMenuItem<int?>(
+                                                value: 2,
+                                                child: Text('Kaleeswari Enterprises (KE)', overflow: TextOverflow.ellipsis),
+                                              ),
+                                              DropdownMenuItem<int?>(
+                                                value: 3,
+                                                child: Text('SREEHA FIRE WORKS (SF)', overflow: TextOverflow.ellipsis),
+                                              ),
+                                            ],
+                                            onChanged: vm.setCompanyProfileId,
+                                          );
+                                    final Widget tagField = DropdownButtonFormField<String?>(
+                                            initialValue: vm.itcPoolTag,
+                                            isExpanded: true,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Month-End ITC Pool Tag',
+                                              isDense: true,
+                                            ),
+                                            items: const [
+                                              DropdownMenuItem<String?>(
+                                                value: null,
+                                                child: Text('None (Standard Purchase)', overflow: TextOverflow.ellipsis),
+                                              ),
+                                              DropdownMenuItem<String?>(
+                                                value: 'KE_RAW_CHEMICAL',
+                                                child: Text('KE Raw Chemical (ITC Pool)', overflow: TextOverflow.ellipsis),
+                                              ),
+                                              DropdownMenuItem<String?>(
+                                                value: 'AA_PACKING_SREEHA',
+                                                child: Text('AA Packing for Sreeha (ITC Pool)', overflow: TextOverflow.ellipsis),
+                                              ),
+                                            ],
+                                            onChanged: vm.setItcPoolTag,
+                                          );
+                                    final Widget godownField = DropdownButtonFormField<int?>(
+                                            initialValue: vm.defaultGodownId,
+                                            isExpanded: true,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Default Godown (All Rows)',
+                                              isDense: true,
+                                            ),
+                                            items: [
+                                              const DropdownMenuItem<int?>(
+                                                value: null,
+                                                child: Text('Choose per row'),
+                                              ),
+                                              ...vm.godowns.map(
+                                                (g) => DropdownMenuItem<int?>(
+                                                  value: g.id,
+                                                  child: Text(g.name, overflow: TextOverflow.ellipsis),
+                                                ),
+                                              ),
+                                            ],
+                                            onChanged: vm.setDefaultGodown,
+                                          );
+                                    final Widget? addressField =
+                                        matchedSupplier != null &&
+                                            matchedSupplier
+                                                    .allDispatchAddresses
+                                                    .length >
+                                                1
+                                        ? DropdownButtonFormField<String>(
                                         initialValue: matchedSupplier
                                                 .allDispatchAddresses
                                                 .any(
@@ -444,107 +524,48 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
                                             state: opt.state,
                                           );
                                         },
-                                      ),
-                                    TextField(
-                                      controller: _billNoCtrl,
-                                      onChanged: vm.setBillNo,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Supplier Bill No',
-                                        hintText: 'e.g. INV-442',
-                                        prefixIcon: Icon(
-                                          Icons.receipt_outlined,
-                                          size: 18,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 12),
-                                    Wrap(
-                                      spacing: 12,
-                                      runSpacing: 12,
-                                      children: [
-                                        SizedBox(
-                                          width: 240,
-                                          child: DropdownButtonFormField<int?>(
-                                            initialValue: vm.companyProfileId,
-                                            isExpanded: true,
-                                            decoration: const InputDecoration(
-                                              labelText: 'Purchased By Entity',
-                                              isDense: true,
-                                            ),
-                                            items: const [
-                                              DropdownMenuItem<int?>(
-                                                value: null,
-                                                child: Text('General / Unspecified'),
-                                              ),
-                                              DropdownMenuItem<int?>(
-                                                value: 1,
-                                                child: Text('ARUNACHALAM AGENCY (AA)'),
-                                              ),
-                                              DropdownMenuItem<int?>(
-                                                value: 2,
-                                                child: Text('Kaleeswari Enterprises (KE)'),
-                                              ),
-                                              DropdownMenuItem<int?>(
-                                                value: 3,
-                                                child: Text('SREEHA FIRE WORKS (SF)'),
-                                              ),
-                                            ],
-                                            onChanged: vm.setCompanyProfileId,
-                                          ),
-                                        ),
-                                        SizedBox(
-                                          width: 260,
-                                          child: DropdownButtonFormField<String?>(
-                                            initialValue: vm.itcPoolTag,
-                                            isExpanded: true,
-                                            decoration: const InputDecoration(
-                                              labelText: 'Month-End ITC Pool Tag',
-                                              isDense: true,
-                                            ),
-                                            items: const [
-                                              DropdownMenuItem<String?>(
-                                                value: null,
-                                                child: Text('None (Standard Purchase)'),
-                                              ),
-                                              DropdownMenuItem<String?>(
-                                                value: 'KE_RAW_CHEMICAL',
-                                                child: Text('KE Raw Chemical (ITC Pool)'),
-                                              ),
-                                              DropdownMenuItem<String?>(
-                                                value: 'AA_PACKING_SREEHA',
-                                                child: Text('AA Packing for Sreeha (ITC Pool)'),
-                                              ),
-                                            ],
-                                            onChanged: vm.setItcPoolTag,
-                                          ),
-                                        ),
-                                        SizedBox(
-                                          width: 240,
-                                          child: DropdownButtonFormField<int?>(
-                                            initialValue: vm.defaultGodownId,
-                                            isExpanded: true,
-                                            decoration: const InputDecoration(
-                                              labelText: 'Default Godown (All Rows)',
-                                              isDense: true,
-                                            ),
-                                            items: [
-                                              const DropdownMenuItem<int?>(
-                                                value: null,
-                                                child: Text('Choose per row'),
-                                              ),
-                                              ...vm.godowns.map(
-                                                (g) => DropdownMenuItem<int?>(
-                                                  value: g.id,
-                                                  child: Text(g.name),
-                                                ),
-                                              ),
-                                            ],
-                                            onChanged: vm.setDefaultGodown,
-                                          ),
-                                        ),
+                                      )
+                                        : null;
+                                    final wide = box.maxWidth >= 720;
+                                    final rows = <Widget>[
+                                      if (wide)
+                                        PurchaseFieldRow([
+                                          (4, supplierField),
+                                          (2, billField),
+                                          (2, dateField),
+                                          (2, numberField),
+                                        ])
+                                      else ...[
+                                        supplierField,
+                                        PurchaseFieldRow([
+                                          (1, billField),
+                                          (1, dateField),
+                                        ]),
                                       ],
-                                    ),
-                                  ],
+                                      ?addressField,
+                                      if (wide)
+                                        PurchaseFieldRow([
+                                          (1, entityField),
+                                          (1, tagField),
+                                          (1, godownField),
+                                        ])
+                                      else ...[
+                                        entityField,
+                                        tagField,
+                                        godownField,
+                                      ],
+                                    ];
+                                    return Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        for (var i = 0; i < rows.length; i++) ...[
+                                          if (i > 0) const SizedBox(height: 10),
+                                          rows[i],
+                                        ],
+                                      ],
+                                    );
+                                  },
                                 ),
                               ),
                             ),
@@ -637,30 +658,7 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
                               ),
                             ),
                             const SizedBox(height: 12),
-                            LayoutBuilder(
-                              builder: (context, constraints) {
-                                final wide = constraints.maxWidth >= 820;
-                                final summaryCard = _buildSummaryCard(vm);
-                                final actionCard = _buildGrandTotalCard(vm);
-                                if (!wide) {
-                                  return Column(
-                                    children: [
-                                      summaryCard,
-                                      const SizedBox(height: 12),
-                                      actionCard,
-                                    ],
-                                  );
-                                }
-                                return Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(flex: 7, child: summaryCard),
-                                    const SizedBox(width: 12),
-                                    Expanded(flex: 5, child: actionCard),
-                                  ],
-                                );
-                              },
-                            ),
+                            _buildTotalBar(vm),
                             const SizedBox(height: 20),
                             _buildHistorySection(vm),
                           ],
@@ -677,207 +675,161 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
     );
   }
 
-  Widget _buildSummaryCard(PurchaseViewModel vm) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildTotalBar(PurchaseViewModel vm) {
+    Widget line(String label, String value) => Text(
+      '$label $value',
+      style: const TextStyle(fontSize: 12, color: ErpTheme.slate700),
+    );
+    final only = vm.rows.length == 1 ? vm.rows.first : null;
+
+    final breakup = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ErpBadge(
+          label: vm.isIntraState
+              ? 'Intra-State (${PurchaseViewModel.companyState})'
+              : 'Inter-State (${vm.supplierState})',
+          backgroundColor: ErpTheme.purchasesOrangeSoft,
+          foregroundColor: ErpTheme.purchasesOrangeDark,
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 14,
+          runSpacing: 4,
           children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const Text(
-                  'Purchase Summary',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
-                    color: ErpTheme.slate500,
-                    letterSpacing: 0.6,
-                  ),
+            line('Subtotal', formatInr(vm.subtotal)),
+            line('Discount', '-${formatInr(vm.totalDiscount)}'),
+            if (vm.isIntraState) ...[
+              line('CGST', formatInr(vm.cgst)),
+              line('SGST', formatInr(vm.sgst)),
+            ] else
+              line('IGST', formatInr(vm.igst)),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 150,
+              child: TextField(
+                controller: _roundOffCtrl,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                  signed: true,
                 ),
-                ErpBadge(
-                  label: vm.isIntraState
-                      ? 'Intra-State (${PurchaseViewModel.companyState})'
-                      : 'Inter-State (${vm.supplierState})',
-                  backgroundColor: ErpTheme.purchasesOrangeSoft,
-                  foregroundColor: ErpTheme.purchasesOrangeDark,
+                onChanged: (val) =>
+                    vm.setRoundOff(double.tryParse(val.trim()) ?? 0),
+                decoration: const InputDecoration(
+                  labelText: 'Round-Off (₹)',
+                  prefixText: '₹',
+                  isDense: true,
                 ),
-              ],
+              ),
             ),
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                ErpStatTile(
-                  label: 'Subtotal',
-                  value: formatInr(vm.subtotal),
-                  accentColor: ErpTheme.slate700,
-                  icon: Icons.calculate_outlined,
-                ),
-                ErpStatTile(
-                  label: 'Discount',
-                  value: '-${formatInr(vm.totalDiscount)}',
-                  accentColor: ErpTheme.dangerRose,
-                  icon: Icons.discount_outlined,
-                ),
-                if (vm.isIntraState) ...[
-                  ErpStatTile(
-                    label: 'CGST',
-                    value: formatInr(vm.cgst),
-                    accentColor: ErpTheme.purchasesOrange,
-                    icon: Icons.percent_rounded,
-                  ),
-                  ErpStatTile(
-                    label: 'SGST',
-                    value: formatInr(vm.sgst),
-                    accentColor: ErpTheme.purchasesOrange,
-                    icon: Icons.percent_rounded,
-                  ),
-                ] else
-                  ErpStatTile(
-                    label: 'IGST',
-                    value: formatInr(vm.igst),
-                    accentColor: ErpTheme.purchasesOrange,
-                    icon: Icons.percent_rounded,
-                  ),
-                ErpStatTile(
-                  label: 'Total Qty',
-                  value: formatIndianCount(vm.totalQty),
-                  accentColor: ErpTheme.godownTeal,
-                  icon: Icons.layers_outlined,
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _roundOffCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                      signed: true,
-                    ),
-                    onChanged: (val) =>
-                        vm.setRoundOff(double.tryParse(val.trim()) ?? 0),
-                    decoration: const InputDecoration(
-                      labelText: 'Round-Off (₹)',
-                      hintText: 'e.g. 0.37 or -0.37',
-                      prefixText: '₹',
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton(
-                  onPressed: vm.autoRoundOffToNearestRupee,
-                  child: const Text('Auto Round'),
-                ),
-              ],
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: vm.autoRoundOffToNearestRupee,
+              child: const Text('Auto Round'),
             ),
           ],
         ),
+      ],
+    );
+
+    final quantity = PurchaseFigure(
+      label: 'Total quantity',
+      value: quantityByUnit(vm.rows.map((r) => (r.qty, r.pricingUnit))),
+      detail: only == null
+          ? null
+          : bundleDetail(only.qty, only.qtyPerPack, only.packUnit),
+      alignEnd: false,
+    );
+    final amount = PurchaseFigure(
+      label: 'Bill amount',
+      value: formatInr(vm.grandTotal),
+    );
+
+    final save = FilledButton.icon(
+      onPressed: vm.isSaving ? null : () => _handleSave(),
+      style: FilledButton.styleFrom(
+        backgroundColor: ErpTheme.purchasesOrangeDark,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      ),
+      icon: vm.isSaving
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.save_rounded),
+      label: Text(
+        vm.isEditing ? 'UPDATE PURCHASE' : 'SAVE & ADD STOCK',
+        style: const TextStyle(fontWeight: FontWeight.w900),
       ),
     );
-  }
-
-  Widget _buildGrandTotalCard(PurchaseViewModel vm) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [ErpTheme.purchasesOrangeDark, ErpTheme.purchasesOrange],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: ErpTheme.purchasesOrange.withValues(alpha: 0.25),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'GRAND TOTAL',
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            formatInr(vm.grandTotal),
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 30,
-              fontWeight: FontWeight.w900,
-              letterSpacing: -0.6,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: vm.isSaving ? null : () => _handleSave(),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: ErpTheme.purchasesOrangeDark,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  icon: vm.isSaving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.save_rounded),
-                  label: Text(
-                    vm.isEditing ? 'UPDATE PURCHASE' : 'SAVE & ADD STOCK',
-                    style: const TextStyle(fontWeight: FontWeight.w900),
-                  ),
-                ),
+    final trip = vm.isEditing
+        ? null
+        : OutlinedButton.icon(
+            onPressed: vm.isSaving
+                ? null
+                : () => _handleSave(jumpToTrip: true),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: ErpTheme.purchasesOrangeDark,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 16,
               ),
-              if (!vm.isEditing) ...[
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: vm.isSaving
-                        ? null
-                        : () => _handleSave(jumpToTrip: true),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: Colors.white70),
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    icon: const Icon(Icons.local_shipping_outlined),
-                    label: const Text(
-                      'SAVE & ADD TO TRIP',
-                      style: TextStyle(fontWeight: FontWeight.w900),
-                    ),
+            ),
+            icon: const Icon(Icons.local_shipping_outlined),
+            label: const Text(
+              'SAVE & ADD TO TRIP',
+              style: TextStyle(fontWeight: FontWeight.w900),
+            ),
+          );
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            if (box.maxWidth >= 900) {
+              return Row(
+                children: [
+                  Expanded(child: breakup),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [quantity, const SizedBox(width: 24), amount],
                   ),
+                  const SizedBox(width: 20),
+                  save,
+                  if (trip != null) ...[const SizedBox(width: 8), trip],
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                breakup,
+                const SizedBox(height: 14),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: quantity),
+                    const SizedBox(width: 8),
+                    Flexible(child: amount),
+                  ],
                 ),
+                const SizedBox(height: 12),
+                save,
+                if (trip != null) ...[const SizedBox(height: 8), trip],
               ],
-            ],
-          ),
-        ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -1054,13 +1006,6 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
                               ),
                             ),
                           Text(
-                            'Qty: ${purchase.qty}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: ErpTheme.slate700,
-                            ),
-                          ),
-                          Text(
                             taxLabel,
                             style: const TextStyle(
                               fontSize: 12,
@@ -1087,16 +1032,54 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
                         ),
                       ],
                       const SizedBox(height: 10),
+                      Builder(
+                        builder: (context) {
+                          final only = purchase.items.length == 1
+                              ? purchase.items.first
+                              : null;
+                          String unitOf(PurchaseItemEntry item) =>
+                              item.pricingUnit ??
+                              vm
+                                  .findRawMaterial(
+                                    productId: item.productId,
+                                    productName: item.product,
+                                  )
+                                  ?.effectiveBaseUnit ??
+                              '';
+                          return Wrap(
+                            spacing: 28,
+                            runSpacing: 8,
+                            children: [
+                              PurchaseFigure(
+                                label: 'Total quantity',
+                                value: purchase.items.isEmpty
+                                    ? formatIndianCount(purchase.qty)
+                                    : quantityByUnit(
+                                        purchase.items.map(
+                                          (i) => (i.qty, unitOf(i)),
+                                        ),
+                                      ),
+                                detail: only == null
+                                    ? null
+                                    : bundleDetail(
+                                        only.qty,
+                                        vm.unitQtyForItem(only) ?? 1,
+                                        only.packUnit ?? 'Pack',
+                                      ),
+                                alignEnd: false,
+                              ),
+                              PurchaseFigure(
+                                label: 'Bill amount',
+                                value: formatInr(purchase.value),
+                                alignEnd: false,
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 8),
                       Row(
                         children: [
-                          Text(
-                            formatInr(purchase.value),
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w900,
-                              color: ErpTheme.slate900,
-                            ),
-                          ),
                           const Spacer(),
                           if (purchase.isActive && !purchase.isLinkedToTrip)
                             OutlinedButton.icon(
@@ -1936,7 +1919,7 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
                 children: [
                   Flexible(
                     child: Text(
-                      'Net: ${formatInr(row.netAmt)}',
+                      '${formatIndianCount(row.qty)} ${row.pricingUnit}  •  Net: ${formatInr(row.netAmt)}',
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 15,
@@ -1959,10 +1942,9 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
             ],
           ),
           const SizedBox(height: 10),
-          ErpResponsiveFormGrid(
-            minItemWidth: 210,
-            spacing: 10,
-            children: [
+          LayoutBuilder(
+            builder: (context, box) {
+              final fields = <Widget>[
               SearchablePickerField<Product>(
                 label: 'Raw Material *',
                 displayText: row.productName,
@@ -2037,7 +2019,7 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
                   rate: double.tryParse(val.trim()) ?? 0,
                 ),
                 decoration: InputDecoration(
-                  labelText: 'Rate / ${row.pricingUnit} (₹)',
+                  labelText: 'Rate/${row.pricingUnit}',
                   prefixText: '₹',
                 ),
               ),
@@ -2050,7 +2032,7 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
                   discount: double.tryParse(val.trim()) ?? 0,
                 ),
                 decoration: const InputDecoration(
-                  labelText: 'Discount (₹)',
+                  labelText: 'Disc.',
                   prefixText: '₹',
                 ),
               ),
@@ -2068,7 +2050,7 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
                 ),
               ),
               InputDecorator(
-                decoration: const InputDecoration(labelText: 'Line Amount / Tax'),
+                decoration: const InputDecoration(labelText: 'Amt + Tax'),
                 child: Text(
                   '${formatInr(row.amount)} + ${formatInr(row.taxAmt)}',
                   style: const TextStyle(
@@ -2078,7 +2060,63 @@ class _PurchaseLineCardState extends State<_PurchaseLineCard> {
                   ),
                 ),
               ),
-            ],
+              ];
+              // Product and godown come first; the amount box is last.
+              final product = fields[0];
+              final godown = fields[1];
+              final numbers = fields.sublist(2);
+              // Drum and bundle items have two extra boxes, so use two rows.
+              if (box.maxWidth >= 1000 && numbers.length > 5) {
+                return Column(
+                  children: [
+                    PurchaseFieldRow([
+                      (5, product),
+                      (4, godown),
+                      for (final field in numbers.take(3)) (3, field),
+                    ]),
+                    const SizedBox(height: 10),
+                    PurchaseFieldRow([
+                      for (final field in numbers.skip(3)) (1, field),
+                    ]),
+                  ],
+                );
+              }
+              if (box.maxWidth >= 1000) {
+                return PurchaseFieldRow([
+                  (5, product),
+                  (4, godown),
+                  for (var i = 0; i < numbers.length; i++)
+                    (i == numbers.length - 1 ? 3 : 2, numbers[i]),
+                ]);
+              }
+              if (box.maxWidth >= 600) {
+                return ErpResponsiveFormGrid(
+                  minItemWidth: 180,
+                  spacing: 10,
+                  children: fields,
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  product,
+                  const SizedBox(height: 10),
+                  godown,
+                  for (var i = 0; i < numbers.length; i += 2) ...[
+                    const SizedBox(height: 10),
+                    PurchaseFieldRow([
+                      (1, numbers[i]),
+                      (
+                        1,
+                        i + 1 < numbers.length
+                            ? numbers[i + 1]
+                            : const SizedBox.shrink(),
+                      ),
+                    ]),
+                  ],
+                ],
+              );
+            },
           ),
           if (row.isBundled && row.productName.trim().isNotEmpty) ...[
             const SizedBox(height: 8),
