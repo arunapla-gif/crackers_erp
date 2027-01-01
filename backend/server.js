@@ -9,6 +9,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 require('dotenv').config();
 const { createPresignedGetUrl } = require('./s3_signer');
+const { planTripFreight, roundMoney } = require('./services/trip_freight');
 const itcConsolidation = require('./services/itc_consolidation');
 const ewayMonitor = require('./services/eway_monitor');
 
@@ -2001,6 +2002,99 @@ app.get('/api/inward-trips', async (req, res) => {
   }
 });
 
+// Lines of the chosen purchases and transfers, and where their freight should go.
+async function planInwardTrip(db, linkedPurchases, linkedTransfers, totalCharge) {
+  const entries = [
+    ...linkedPurchases.flatMap((p) =>
+      p.items.map((item) => ({
+        purchaseId: p.id,
+        transferId: null,
+        number: p.number,
+        godownId: item.godownId,
+        productId: item.productId || null,
+        product: item.product,
+        qty: item.qty,
+        netCost: getPurchaseLineNetCost(item),
+        since: p.createdAt
+      }))
+    ),
+    ...linkedTransfers.flatMap((t) =>
+      t.items.map((item) => ({
+        purchaseId: null,
+        transferId: t.id,
+        number: t.number,
+        godownId: item.toGodownId,
+        productId: item.productId || null,
+        product: item.product,
+        qty: item.qty,
+        netCost: Number(item.value || 0),
+        since: t.createdAt
+      }))
+    )
+  ];
+  const products = [...new Set(entries.map((e) => e.product))];
+  const stock = await db.stockLedger.findMany({ where: { product: { in: products } } });
+  const moveItems = await db.stockTransferItem.findMany({
+    where: { product: { in: products } },
+    include: { transfer: { select: { number: true, createdAt: true } } }
+  });
+  const moves = moveItems.map((m) => ({
+    id: m.id,
+    fromGodownId: m.fromGodownId,
+    toGodownId: m.toGodownId,
+    product: m.product,
+    qty: m.qty,
+    createdAt: m.transfer.createdAt,
+    number: m.transfer.number
+  }));
+  const plan = planTripFreight({ entries, totalCharge, stock, moves });
+  return { entries, plan, stock };
+}
+
+app.post('/api/inward-trips/preview', async (req, res) => {
+  const { vehicleRent, unloadingCharge, purchaseIds, transferIds } = req.body || {};
+  try {
+    if (!(await canAccessModule(req, 'purchase', 'add'))) return res.status(403).json({ error: 'Access denied.' });
+    const toIds = (list) => (Array.isArray(list) ? [...new Set(list.map((id) => parseInt(id, 10)).filter((id) => id > 0))] : []);
+    const totalCharge = roundMoney(Math.max(0, parseFloat(vehicleRent || 0) || 0) + Math.max(0, parseFloat(unloadingCharge || 0) || 0));
+    const include = { items: true };
+    const purchases = await prisma.purchase.findMany({ where: { id: { in: toIds(purchaseIds) } }, include });
+    const transfers = await prisma.stockTransfer.findMany({ where: { id: { in: toIds(transferIds) } }, include });
+    const { entries, plan, stock } = await planInwardTrip(prisma, purchases, transfers, totalCharge);
+    const godowns = new Map((await prisma.godown.findMany()).map((g) => [g.id, g.name]));
+    const added = new Map();
+    for (const [i, line] of plan.entries()) {
+      for (const part of line.parts) {
+        const key = `${part.godownId}|${entries[i].product}`;
+        added.set(key, roundMoney((added.get(key) || 0) + part.added));
+      }
+    }
+    const lines = plan.map((line, i) => ({
+      number: entries[i].number,
+      product: entries[i].product,
+      share: line.share,
+      notAdded: line.notAdded,
+      notAddedQty: line.notAddedQty,
+      parts: line.parts.map((part) => {
+        const row = stock.find((s) => s.godownId === part.godownId && s.product === entries[i].product);
+        const rate = Number(row.value) / row.qty;
+        return {
+          godownName: godowns.get(part.godownId) || '',
+          qty: part.qty,
+          added: part.added,
+          movedBy: part.via,
+          rateBefore: roundMoney(rate),
+          rateAfter: roundMoney(rate + added.get(`${part.godownId}|${entries[i].product}`) / row.qty)
+        };
+      })
+    }));
+    const notAdded = roundMoney(lines.reduce((sum, l) => sum + l.notAdded, 0));
+    res.json({ lines, totalCharge, notAdded, added: lines.length ? roundMoney(totalCharge - notAdded) : 0 });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 app.post('/api/inward-trips', async (req, res) => {
   const { date, vehicleId, vehicleLabel, driverName, vehicleRent, unloadingCharge, remarks, purchaseIds, transferIds } = req.body || {};
   try {
@@ -2083,78 +2177,29 @@ app.post('/api/inward-trips', async (req, res) => {
         data: { number: seqNumber }
       });
 
-      const allItems = [
-        ...linkedPurchases.flatMap((p) =>
-          p.items.map((item) => ({
-            purchaseId: p.id,
-            transferId: null,
-            godownId: item.godownId,
-            productId: item.productId || null,
-            product: item.product,
-            qty: item.qty,
-            netCost: getPurchaseLineNetCost(item)
-          }))
-        ),
-        ...linkedTransfers.flatMap((t) =>
-          t.items.map((item) => ({
-            purchaseId: null,
-            transferId: t.id,
-            godownId: item.toGodownId,
-            productId: item.productId || null,
-            product: item.product,
-            qty: item.qty,
-            netCost: Number(item.value || 0)
-          }))
-        )
-      ];
-      const totalNetCost = allItems.reduce((sum, entry) => sum + entry.netCost, 0);
+      const { entries, plan } = await planInwardTrip(tx, linkedPurchases, linkedTransfers, totalCharge);
 
       const allocationsToCreate = [];
-      if (allItems.length > 0 && totalNetCost > 0) {
-        let allocatedSoFar = 0;
-        let largestIdx = 0;
-        for (let i = 0; i < allItems.length; i++) {
-          if (allItems[i].netCost > allItems[largestIdx].netCost) largestIdx = i;
-        }
-
-        const rawShares = allItems.map((entry, idx) => {
-          if (idx === largestIdx) return 0;
-          const share = Number(((totalCharge * entry.netCost) / totalNetCost).toFixed(2));
-          allocatedSoFar = Number((allocatedSoFar + share).toFixed(2));
-          return share;
-        });
-        rawShares[largestIdx] = Math.max(0, Number((totalCharge - allocatedSoFar).toFixed(2)));
-
-        for (let i = 0; i < allItems.length; i++) {
-          const entry = allItems[i];
-          const share = rawShares[i];
-          if (share <= 0) continue;
-
+      for (const [i, line] of plan.entries()) {
+        const entry = entries[i];
+        for (const part of line.parts) {
+          if (part.added <= 0) continue;
           const stock = await tx.stockLedger.findUnique({
-            where: { godownId_product: { godownId: entry.godownId, product: entry.product } }
+            where: { godownId_product: { godownId: part.godownId, product: entry.product } }
           });
-          if (!stock || stock.qty <= 0) continue;
-
-          // Cap ledger addition proportionally if part of qty was already moved out
-          const ratio = entry.qty > 0 ? Math.min(1, stock.qty / entry.qty) : 1;
-          const addedToLedger = Number((share * ratio).toFixed(2));
-          if (addedToLedger <= 0) continue;
-
-          const newValue = Number((parseFloat(stock.value) + addedToLedger).toFixed(2));
-          const newAvgRate = stock.qty > 0 ? newValue / stock.qty : Number(stock.avgRate || 0);
+          const newValue = roundMoney(parseFloat(stock.value) + part.added);
           await tx.stockLedger.update({
             where: { id: stock.id },
-            data: { value: newValue, avgRate: newAvgRate }
+            data: { value: newValue, avgRate: newValue / stock.qty }
           });
-
           allocationsToCreate.push({
             tripId: trip.id,
             purchaseId: entry.purchaseId,
             transferId: entry.transferId,
-            godownId: entry.godownId,
+            godownId: part.godownId,
             productId: entry.productId,
             product: entry.product,
-            allocatedValue: addedToLedger
+            allocatedValue: part.added
           });
         }
       }

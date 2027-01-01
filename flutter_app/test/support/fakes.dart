@@ -1339,6 +1339,11 @@ class FakeApiClient implements ApiClient {
   Future<List<dynamic>> getInwardTrips() async => inwardTripsData;
 
   @override
+  Future<Map<String, dynamic>> previewInwardTrip(
+    Map<String, dynamic> payload,
+  ) async => const {'lines': <dynamic>[]};
+
+  @override
   Future<Map<String, dynamic>> saveInwardTrip(
     Map<String, dynamic> payload,
   ) async {

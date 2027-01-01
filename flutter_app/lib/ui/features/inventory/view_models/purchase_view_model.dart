@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:crackers_erp/data/models/api_exceptions.dart';
 import 'package:crackers_erp/data/repositories/inventory_repository.dart';
 import 'package:crackers_erp/data/repositories/master_repository.dart';
+import 'package:crackers_erp/domain/models/trip_preview.dart';
 import 'package:crackers_erp/domain/models/godown.dart';
 import 'package:crackers_erp/domain/models/json_helpers.dart';
 import 'package:crackers_erp/domain/models/product.dart';
@@ -148,6 +149,9 @@ class PurchaseViewModel extends ChangeNotifier {
   final Set<int> _selectedTripTransferIds = <int>{};
   List<StockTransferRecord> _transfers = const [];
   bool _isSavingTrip = false;
+  InwardTripPreview? _tripPreview;
+  bool _tripPreviewFailed = false;
+  int _tripPreviewRequest = 0;
   int? _reversingTripId;
 
   bool _isLoading = false;
@@ -189,6 +193,8 @@ class PurchaseViewModel extends ChangeNotifier {
   Set<int> get selectedTripTransferIds =>
       Set.unmodifiable(_selectedTripTransferIds);
   bool get isSavingTrip => _isSavingTrip;
+  InwardTripPreview? get tripPreview => _tripPreview;
+  bool get tripPreviewFailed => _tripPreviewFailed;
   int? get reversingTripId => _reversingTripId;
   List<VehicleDriver> get tripDrivers =>
       _selectedTripVehicle?.drivers ?? const [];
@@ -830,11 +836,13 @@ class PurchaseViewModel extends ChangeNotifier {
   void setVehicleRent(double value) {
     _vehicleRent = value < 0 ? 0 : value;
     _safeNotify();
+    _refreshTripPreview();
   }
 
   void setUnloadingCharge(double value) {
     _unloadingCharge = value < 0 ? 0 : value;
     _safeNotify();
+    _refreshTripPreview();
   }
 
   void setTripRemarks(String value) {
@@ -849,6 +857,7 @@ class PurchaseViewModel extends ChangeNotifier {
       _selectedTripPurchaseIds.add(purchaseId);
     }
     _safeNotify();
+    _refreshTripPreview();
   }
 
   void toggleTripTransfer(int transferId) {
@@ -857,6 +866,35 @@ class PurchaseViewModel extends ChangeNotifier {
     } else {
       _selectedTripTransferIds.add(transferId);
     }
+    _safeNotify();
+    _refreshTripPreview();
+  }
+
+  /// Asks the server where the freight would go; late answers are dropped.
+  Future<void> _refreshTripPreview() async {
+    final request = ++_tripPreviewRequest;
+    _tripPreview = null;
+    _tripPreviewFailed = false;
+    if (totalTripCharge <= 0 ||
+        (_selectedTripPurchaseIds.isEmpty &&
+            _selectedTripTransferIds.isEmpty)) {
+      _safeNotify();
+      return;
+    }
+    InwardTripPreview? preview;
+    try {
+      preview = await _inventoryRepository.previewInwardTrip({
+        'vehicleRent': _vehicleRent,
+        'unloadingCharge': _unloadingCharge,
+        'purchaseIds': _selectedTripPurchaseIds.toList(),
+        'transferIds': _selectedTripTransferIds.toList(),
+      });
+    } catch (_) {
+      preview = null;
+    }
+    if (request != _tripPreviewRequest) return;
+    _tripPreview = preview;
+    _tripPreviewFailed = preview == null;
     _safeNotify();
   }
 
@@ -893,6 +931,8 @@ class PurchaseViewModel extends ChangeNotifier {
       _tripRemarks = '';
       _selectedTripPurchaseIds.clear();
       _selectedTripTransferIds.clear();
+      _tripPreviewRequest++;
+      _tripPreview = null;
 
       final refreshed = await Future.wait<dynamic>([
         _inventoryRepository.fetchPurchaseHistory(),

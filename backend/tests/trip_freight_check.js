@@ -1,0 +1,13 @@
+const a=require('assert');const {planTripFreight:p}=require('../services/trip_freight');
+const e=(godownId,qty,netCost,since=1)=>({godownId,product:'x',qty,netCost,since});
+const s=(godownId,qty)=>({godownId,product:'x',qty,value:qty*100});
+const m=(id,f,t,qty,createdAt=2)=>({id,fromGodownId:f,toGodownId:t,product:'x',qty,createdAt,number:'T'+id});
+let r=p({entries:[e(1,12.75,1275)],totalCharge:86.29,stock:[s(1,10.25),s(2,2.5)],moves:[m(1,1,2,2.5)]})[0];
+a.deepStrictEqual(r.parts.map(x=>[x.godownId,x.added]),[[1,69.37],[2,16.92]]);a.strictEqual(r.notAdded,0);
+r=p({entries:[e(1,10,1000)],totalCharge:100,stock:[s(3,10)],moves:[m(1,1,2,10),m(2,2,3,10,3)]})[0];
+a.deepStrictEqual(r.parts.map(x=>[x.godownId,x.added]),[[3,100]]);
+r=p({entries:[e(1,10,1000)],totalCharge:100,stock:[s(1,4)],moves:[]})[0];a.deepStrictEqual([r.parts[0].added,r.notAdded,r.notAddedQty],[40,60,6]);
+r=p({entries:[e(1,10,1000,5)],totalCharge:100,stock:[s(2,10)],moves:[m(1,1,2,10,2)]})[0];a.strictEqual(r.notAdded,100);
+let t=p({entries:[e(1,10,500),e(1,10,500)],totalCharge:100,stock:[s(1,10),s(2,10)],moves:[m(1,1,2,10)]});
+a.deepStrictEqual(t.map(x=>x.parts.map(q=>q.godownId)),[[1],[2]]);a.strictEqual(t[0].notAdded+t[1].notAdded,0);
+console.log('freight planner: all 5 cases pass');

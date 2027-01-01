@@ -113,6 +113,7 @@ abstract class ApiClient {
   Future<void> reverseTransfer(int id);
   Future<List<dynamic>> getTransferHistory();
   Future<List<dynamic>> getInwardTrips();
+  Future<Map<String, dynamic>> previewInwardTrip(Map<String, dynamic> payload);
   Future<Map<String, dynamic>> saveInwardTrip(Map<String, dynamic> payload);
   Future<void> reverseInwardTrip(int id);
   Future<Map<String, dynamic>> getFactoryExpenses({
@@ -956,6 +957,18 @@ class HttpApiClient implements ApiClient {
     final res = await _send(
       method: 'POST',
       path: '/inward-trips',
+      body: payload,
+    );
+    return _asMap(res);
+  }
+
+  @override
+  Future<Map<String, dynamic>> previewInwardTrip(
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await _send(
+      method: 'POST',
+      path: '/inward-trips/preview',
       body: payload,
     );
     return _asMap(res);

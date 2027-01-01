@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:crackers_erp/domain/models/json_helpers.dart';
+import 'package:crackers_erp/ui/features/inventory/views/trip_freight_preview.dart';
 import 'package:crackers_erp/ui/features/inventory/views/qty_input.dart';
 import 'package:intl/intl.dart';
 
@@ -1132,44 +1133,33 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
     );
   }
 
+  /// "Sivakasi ₹69.37 • Factory ₹30.63 • Not added ₹0.00"
+  String _tripFreightSummary(PurchaseViewModel vm, InwardTripRecord trip) {
+    final perGodown = <int, double>{};
+    for (final a in trip.allocations) {
+      perGodown.update(
+        a.godownId,
+        (sum) => sum + a.allocatedValue,
+        ifAbsent: () => a.allocatedValue,
+      );
+    }
+    final added = perGodown.values.fold<double>(0, (sum, v) => sum + v);
+    final names = {for (final g in vm.godowns) g.id: g.name};
+    final missed = trip.totalCharge - added;
+    return [
+      for (final e in perGodown.entries)
+        '${names[e.key] ?? 'Godown'} ${formatInr(e.value)}',
+      'Not added ${formatInr(missed > 0.005 ? missed : 0)}',
+    ].join(' • ');
+  }
+
   Widget _buildInwardTripTab(PurchaseViewModel vm) {
     final unlinked = vm.unlinkedActivePurchases;
     final unlinkedTransfers = vm.unlinkedTransfers;
     final totalTrip = vm.totalTripCharge;
     final totalNetSelected = vm.combinedSelectedLoadValue;
 
-    final selectedPreviewRows = <({
-      String label,
-      double value,
-      double share,
-    })>[
-      for (final p in unlinked)
-        if (vm.selectedTripPurchaseIds.contains(p.id))
-          (() {
-            final net = p.subtotal - p.discount;
-            final share = (totalNetSelected > 0 && totalTrip > 0)
-                ? (totalTrip * net / totalNetSelected)
-                : 0.0;
-            return (
-              label: '${p.number} (${p.supplier})',
-              value: net,
-              share: share,
-            );
-          })(),
-      for (final t in unlinkedTransfers)
-        if (vm.selectedTripTransferIds.contains(t.id))
-          (() {
-            final val = t.totalValue;
-            final share = (totalNetSelected > 0 && totalTrip > 0)
-                ? (totalTrip * val / totalNetSelected)
-                : 0.0;
-            return (
-              label: '${t.number} (Stock Transfer)',
-              value: val,
-              share: share,
-            );
-          })(),
-    ];
+    final preview = vm.tripPreview;
 
     final vehicleOptions = vm.vehicles
         .map(
@@ -1490,59 +1480,28 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
                         label: 'Combined Load (PUR + TRF)',
                         value: formatInr(totalNetSelected),
                       ),
-                      _TripKpiTile(
-                        label: 'Allocated to Stock Ledger',
-                        value: totalNetSelected > 0
-                            ? '${formatInr(totalTrip)} ✓'
-                            : formatInr(0),
-                        highlightGreen: totalNetSelected > 0 && totalTrip > 0,
-                      ),
+                      if (preview != null)
+                        _TripKpiTile(
+                          label: 'Goes into stock',
+                          value: formatInr(preview.added),
+                          highlightGreen: preview.added > 0,
+                        ),
+                      if (preview != null && preview.notAdded > 0)
+                        _TripKpiTile(
+                          label: 'Not added',
+                          value: formatInr(preview.notAdded),
+                        ),
                     ],
                   ),
-                  if (selectedPreviewRows.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: DataTable(
-                        columns: const [
-                          DataColumn(label: Text('Document')),
-                          DataColumn(label: Text('Goods Value'), numeric: true),
-                          DataColumn(label: Text('Share %'), numeric: true),
-                          DataColumn(label: Text('Added Freight'), numeric: true),
-                          DataColumn(label: Text('New Landed Value'), numeric: true),
-                        ],
-                        rows: selectedPreviewRows.map((row) {
-                          final pct = totalNetSelected > 0
-                              ? (row.value / totalNetSelected) * 100
-                              : 0.0;
-                          return DataRow(
-                            cells: [
-                              DataCell(Text(row.label)),
-                              DataCell(Text(formatInr(row.value))),
-                              DataCell(Text('${pct.toStringAsFixed(1)}%')),
-                              DataCell(
-                                Text(
-                                  '+${formatInr(row.share)}',
-                                  style: const TextStyle(
-                                    color: ErpTheme.ordersEmerald,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              DataCell(
-                                Text(
-                                  formatInr(row.value + row.share),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                        }).toList(),
+                  if (preview != null) TripFreightBreakdown(preview: preview),
+                  if (vm.tripPreviewFailed)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 10),
+                      child: Text(
+                        'Could not work out where the freight goes. You can still save.',
+                        style: TextStyle(color: ErpTheme.slate500),
                       ),
                     ),
-                  ],
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: vm.isSavingTrip
@@ -1656,6 +1615,15 @@ class _PurchaseEntryScreenState extends State<PurchaseEntryScreen>
                               style: const TextStyle(
                                 fontSize: 12,
                                 color: ErpTheme.slate500,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _tripFreightSummary(vm, trip),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: ErpTheme.slate700,
                               ),
                             ),
                             if (trip.purchases.isNotEmpty ||

@@ -1,3 +1,4 @@
+import 'package:crackers_erp/domain/models/trip_preview.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../domain/models/factory_expense.dart';
@@ -74,6 +75,11 @@ class InventoryRepository {
         .map(InwardTripRecord.fromJson)
         .toList();
   }
+
+  Future<InwardTripPreview> previewInwardTrip(
+    Map<String, dynamic> payload,
+  ) async =>
+      InwardTripPreview.fromJson(await _apiClient.previewInwardTrip(payload));
 
   Future<InwardTripRecord> saveInwardTrip(Map<String, dynamic> payload) async {
     final raw = await _apiClient.saveInwardTrip(payload);
