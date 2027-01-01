@@ -1035,14 +1035,27 @@ class _ErpAdminStaffShell extends StatelessWidget {
     );
     final palette = ErpTheme.paletteFor(meta.section);
     // Selected tabs, chips and buttons take a pale shade of the module's
-    // colour instead of the same lavender on every screen.
+    // colour instead of the same lavender on every screen. Outside Sales, whose
+    // blue is the app's own, plain buttons and the field being typed in take
+    // the module's colour too.
     final theme = Theme.of(context);
+    final ownColour = meta.section != ErpSection.sales;
+    final focused = theme.inputDecorationTheme.focusedBorder;
     final body = Theme(
       data: theme.copyWith(
         colorScheme: theme.colorScheme.copyWith(
+          primary: ownColour ? palette.dark : null,
+          onPrimary: ownColour ? Colors.white : null,
           secondaryContainer: palette.soft,
           onSecondaryContainer: palette.dark,
         ),
+        inputDecorationTheme: ownColour && focused is OutlineInputBorder
+            ? theme.inputDecorationTheme.copyWith(
+                focusedBorder: focused.copyWith(
+                  borderSide: BorderSide(color: palette.dark, width: 1.8),
+                ),
+              )
+            : null,
       ),
       child: child,
     );
