@@ -118,9 +118,12 @@ class _EwayBillReportScreenState extends State<EwayBillReportScreen> {
                               ),
                             ),
                             const SizedBox(width: 10),
-                            SizedBox(
-                              width: 175,
-                              child: DropdownButtonFormField<int>(
+                            Flexible(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 175,
+                                ),
+                                child: DropdownButtonFormField<int>(
                                 initialValue: vm.days,
                                 isExpanded: true,
                                 isDense: true,
@@ -138,6 +141,7 @@ class _EwayBillReportScreenState extends State<EwayBillReportScreen> {
                                     : (val) {
                                         if (val != null) vm.setDays(val);
                                       },
+                                ),
                               ),
                             ),
                           ],
@@ -501,20 +505,30 @@ class _EwayMonitorSection extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
+            // The server's note goes below the heading when both do not fit on
+            // one line, so it can never squeeze the heading on a phone.
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  const Text(
                     '5-Bucket E-Way Bill Monitor & ERP Cross-Check',
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
                   ),
-                ),
-                if (vm.portalSyncNote.isNotEmpty)
-                  Text(
-                    vm.portalSyncNote,
-                    style: const TextStyle(fontSize: 11, color: Colors.black54),
-                  ),
-              ],
+                  if (vm.portalSyncNote.isNotEmpty)
+                    Text(
+                      vm.portalSyncNote,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.black54,
+                      ),
+                    ),
+                ],
+              ),
             ),
             if (vm.companies.isNotEmpty) ...[
               const SizedBox(height: 10),
