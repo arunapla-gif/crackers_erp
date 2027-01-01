@@ -128,6 +128,8 @@ class _FactoryExpensesScreenState extends State<FactoryExpensesScreen> {
                       icon: const Icon(Icons.chevron_left_rounded),
                     ),
                     Center(
+                      widthFactor: 1,
+                      heightFactor: 1,
                       child: Text(
                         DateFormat('MMM yyyy').format(vm.selectedMonth),
                         style: const TextStyle(

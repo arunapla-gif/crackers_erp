@@ -8,7 +8,11 @@ String formatInr(num amount, {bool withSymbol = true, bool decimals = true}) {
   final formatted = decimals
       ? _inrDecimalFormat.format(amount)
       : _inrCompactFormat.format(amount);
-  return withSymbol ? '₹$formatted' : formatted;
+  if (!withSymbol) return formatted;
+  // A loss reads -₹60,983, not ₹-60,983.
+  return formatted.startsWith('-')
+      ? '-₹${formatted.substring(1)}'
+      : '₹$formatted';
 }
 
 String formatIndianCount(num count) {

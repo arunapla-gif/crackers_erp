@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/erp_theme.dart';
+import 'adaptive_shell.dart';
 
 class ErpSuccessBanner extends StatelessWidget {
   const ErpSuccessBanner({
@@ -70,6 +71,21 @@ class ErpSectionHeaderBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // On a phone the top bar already names the screen: keep only the buttons.
+    if (MediaQuery.sizeOf(context).width < 600 &&
+        ErpShellScope.isEmbeddedShell(context)) {
+      if (actions.isEmpty) return const SizedBox.shrink();
+      return SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: actions,
+        ),
+      );
+    }
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
