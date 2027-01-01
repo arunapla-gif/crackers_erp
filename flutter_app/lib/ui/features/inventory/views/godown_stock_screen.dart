@@ -123,12 +123,6 @@ class _GodownStockScreenState extends State<GodownStockScreen> {
                       icon: Icons.inventory_2_outlined,
                     ),
                     ErpStatTile(
-                      label: 'Total Qty',
-                      value: formatIndianCount(vm.totalStockQty),
-                      accentColor: ErpTheme.productionAmber,
-                      icon: Icons.layers_outlined,
-                    ),
-                    ErpStatTile(
                       label: 'Total Stock Value',
                       value: formatInr(vm.totalStockValue),
                       accentColor: ErpTheme.ordersEmerald,
@@ -136,6 +130,10 @@ class _GodownStockScreenState extends State<GodownStockScreen> {
                     ),
                   ],
                 ),
+                if (vm.qtyByUnit.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  _QtyByUnitCard(totals: vm.qtyByUnit),
+                ],
                 const SizedBox(height: 12),
                 Card(
                   child: Padding(
@@ -298,3 +296,62 @@ class _GodownStockScreenState extends State<GodownStockScreen> {
   }
 }
 
+class _QtyByUnitCard extends StatelessWidget {
+  const _QtyByUnitCard({required this.totals});
+
+  final Map<String, num> totals;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: ErpTheme.slate200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Total Quantity',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: ErpTheme.slate500,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 22,
+            runSpacing: 4,
+            children: [
+              for (final entry in totals.entries)
+                Text.rich(
+                  TextSpan(
+                    text: formatIndianCount(entry.value),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      color: ErpTheme.slate900,
+                    ),
+                    children: [
+                      TextSpan(
+                        text: ' ${entry.key}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: ErpTheme.slate500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

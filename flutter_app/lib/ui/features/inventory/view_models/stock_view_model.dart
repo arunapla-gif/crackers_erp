@@ -84,8 +84,26 @@ class StockViewModel extends ChangeNotifier {
   double get totalStockValue =>
       filteredEntries.fold(0.0, (sum, item) => sum + item.value);
 
-  num get totalStockQty =>
-      roundQty(filteredEntries.fold<num>(0, (sum, item) => sum + item.qty));
+  /// Quantities of the shown stock, one total per unit, because Kg, pieces
+  /// and cases cannot be added together. Stock with no product record on
+  /// file is totalled as "Other", which comes last.
+  Map<String, num> get qtyByUnit {
+    final names = <String, String>{};
+    final totals = <String, num>{};
+    for (final entry in filteredEntries) {
+      final unit = productForEntry(entry)?.effectiveBaseUnit ?? 'Other';
+      final key = unit.toLowerCase();
+      names.putIfAbsent(key, () => unit);
+      totals[key] = (totals[key] ?? 0) + entry.qty;
+    }
+    final keys = totals.keys.toList()
+      ..sort((a, b) {
+        if (a == 'other') return 1;
+        if (b == 'other') return -1;
+        return a.compareTo(b);
+      });
+    return {for (final k in keys) names[k]!: roundQty(totals[k]!)};
+  }
 
   Future<void> loadAll() async {
     _isLoading = true;
