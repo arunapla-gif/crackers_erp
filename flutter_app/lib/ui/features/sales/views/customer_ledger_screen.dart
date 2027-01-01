@@ -291,9 +291,15 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                       fontSize: 13,
                     ),
                     tabs: [
-                      const Tab(
-                        icon: Icon(Icons.account_balance_wallet_outlined, size: 18),
-                        text: 'Estimate Ledger (P&L Base)',
+                      Tab(
+                        icon: const Icon(
+                          Icons.account_balance_wallet_outlined,
+                          size: 18,
+                        ),
+                        // The longer name is cut off on a phone.
+                        text: MediaQuery.sizeOf(context).width < 600
+                            ? 'Estimate Ledger'
+                            : 'Estimate Ledger (P&L Base)',
                       ),
                       Tab(
                         icon: const Icon(Icons.local_shipping_outlined, size: 18),

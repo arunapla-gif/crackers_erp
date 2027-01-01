@@ -166,7 +166,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Container(
+                          // A long user name shortens instead of pushing
+                          // Logout off a phone screen.
+                          Flexible(
+                            child: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
                               vertical: 6,
@@ -185,37 +188,69 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   color: ErpTheme.salesBlue,
                                 ),
                                 const SizedBox(width: 6),
-                                Text(
-                                  '${user.username.toUpperCase()} • ${user.role}',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    color: ErpTheme.slate700,
+                                Flexible(
+                                  child: Text(
+                                    '${user.username.toUpperCase()} • ${user.role}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: ErpTheme.slate700,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           Wrap(
                             spacing: 8,
                             runSpacing: 6,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               const AppVersionUpdatePill(),
-                              OutlinedButton.icon(
-                                onPressed: () => widget.authViewModel.logout(),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: ErpTheme.dangerRose,
-                                  backgroundColor: Colors.white,
-                                  side: BorderSide(
-                                    color: ErpTheme.dangerRose
-                                        .withValues(alpha: 0.25),
+                              // Phone: the icon alone, so the row fits.
+                              if (MediaQuery.sizeOf(context).width < 600)
+                                IconButton.outlined(
+                                  tooltip: 'Logout',
+                                  onPressed: () =>
+                                      widget.authViewModel.logout(),
+                                  style: IconButton.styleFrom(
+                                    foregroundColor: ErpTheme.dangerRose,
+                                    backgroundColor: Colors.white,
+                                    side: BorderSide(
+                                      color: ErpTheme.dangerRose.withValues(
+                                        alpha: 0.25,
+                                      ),
+                                    ),
                                   ),
-                                  shape: const StadiumBorder(),
+                                  icon: const Icon(
+                                    Icons.logout_rounded,
+                                    size: 18,
+                                  ),
+                                )
+                              else
+                                OutlinedButton.icon(
+                                  onPressed: () =>
+                                      widget.authViewModel.logout(),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: ErpTheme.dangerRose,
+                                    backgroundColor: Colors.white,
+                                    side: BorderSide(
+                                      color: ErpTheme.dangerRose.withValues(
+                                        alpha: 0.25,
+                                      ),
+                                    ),
+                                    shape: const StadiumBorder(),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.logout_rounded,
+                                    size: 16,
+                                  ),
+                                  label: const Text('Logout'),
                                 ),
-                                icon: const Icon(Icons.logout_rounded, size: 16),
-                                label: const Text('Logout'),
-                              ),
                             ],
                           ),
                         ],
