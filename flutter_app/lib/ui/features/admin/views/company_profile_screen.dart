@@ -87,7 +87,7 @@ class _CompanyProfileScreenState extends State<CompanyProfileScreen> {
       builder: (ctx) => AlertDialog(
         title: const Row(
           children: [
-            Icon(Icons.vpn_key_outlined, color: ErpTheme.hrIndigo),
+            Icon(Icons.vpn_key_outlined, color: ErpTheme.adminSlate),
             SizedBox(width: 10),
             Expanded(child: Text('Global API Credentials')),
           ],
@@ -188,7 +188,7 @@ class _CompanyProfileScreenState extends State<CompanyProfileScreen> {
                     title: 'Company Profiles (Multi-GSTIN)',
                     subtitle:
                         'Manage company branches, GSTIN addresses & billing series prefixes',
-                    accentColor: ErpTheme.hrIndigo,
+                    accentColor: ErpTheme.adminSlate,
                     actions: [
                       if (vm.credentials != null)
                         OutlinedButton.icon(
@@ -234,7 +234,7 @@ class _CompanyProfileScreenState extends State<CompanyProfileScreen> {
                   title: vm.isEditing
                       ? 'Edit Company Profile'
                       : 'Add Company Profile (Multi-GSTIN)',
-                  accentColor: ErpTheme.hrIndigo,
+                  accentColor: ErpTheme.adminSlate,
                   trailing: vm.isEditing
                       ? TextButton.icon(
                           onPressed: vm.clearForm,
@@ -344,7 +344,7 @@ class _CompanyProfileScreenState extends State<CompanyProfileScreen> {
                         child: FilledButton.icon(
                           onPressed: vm.isSaving ? null : vm.saveProfile,
                           style: FilledButton.styleFrom(
-                            backgroundColor: ErpTheme.hrIndigo,
+                            backgroundColor: ErpTheme.adminSlate,
                           ),
                           icon: vm.isSaving
                               ? const SizedBox(
@@ -370,7 +370,7 @@ class _CompanyProfileScreenState extends State<CompanyProfileScreen> {
                     const Icon(
                       Icons.apartment_rounded,
                       size: 18,
-                      color: ErpTheme.hrIndigo,
+                      color: ErpTheme.adminSlate,
                     ),
                     const SizedBox(width: 8),
                     const Text(
@@ -385,8 +385,8 @@ class _CompanyProfileScreenState extends State<CompanyProfileScreen> {
                     const SizedBox(width: 8),
                     ErpBadge(
                       label: '${vm.profiles.length}',
-                      backgroundColor: ErpTheme.hrIndigoSoft,
-                      foregroundColor: ErpTheme.hrIndigo,
+                      backgroundColor: ErpTheme.adminSlateSoft,
+                      foregroundColor: ErpTheme.adminSlate,
                     ),
                   ],
                 ),
@@ -529,13 +529,13 @@ class _CompanyProfileCard extends StatelessWidget {
                       height: 44,
                       decoration: BoxDecoration(
                         color: active
-                            ? ErpTheme.hrIndigoSoft
+                            ? ErpTheme.adminSlateSoft
                             : ErpTheme.slate100,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Icon(
                         Icons.apartment_rounded,
-                        color: active ? ErpTheme.hrIndigo : ErpTheme.slate400,
+                        color: active ? ErpTheme.adminSlate : ErpTheme.slate400,
                       ),
                     ),
                     const Spacer(),
@@ -589,7 +589,7 @@ class _CompanyProfileCard extends StatelessWidget {
                       fontSize: 11,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 1.0,
-                      color: ErpTheme.hrIndigo,
+                      color: ErpTheme.adminSlate,
                     ),
                   ),
                 ),
@@ -620,8 +620,8 @@ class _CompanyProfileCard extends StatelessWidget {
                     ErpBadge(
                       label:
                           '${profile.billingSeries.length} Billing Series',
-                      backgroundColor: ErpTheme.hrIndigoSoft,
-                      foregroundColor: ErpTheme.hrIndigo,
+                      backgroundColor: ErpTheme.adminSlateSoft,
+                      foregroundColor: ErpTheme.adminSlate,
                       icon: Icons.receipt_long_outlined,
                     ),
                     if (profile.addresses.isNotEmpty)
@@ -720,12 +720,12 @@ class _BillingSeriesDialogState extends State<_BillingSeriesDialog> {
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
-                          color: ErpTheme.hrIndigoSoft,
+                          color: ErpTheme.adminSlateSoft,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Icon(
                           Icons.apartment_rounded,
-                          color: ErpTheme.hrIndigo,
+                          color: ErpTheme.adminSlate,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -747,7 +747,7 @@ class _BillingSeriesDialogState extends State<_BillingSeriesDialog> {
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 1,
-                                color: ErpTheme.hrIndigo,
+                                color: ErpTheme.adminSlate,
                               ),
                             ),
                           ],
@@ -828,7 +828,7 @@ class _BillingSeriesDialogState extends State<_BillingSeriesDialog> {
                             Icon(
                               Icons.receipt_long_rounded,
                               size: 16,
-                              color: ErpTheme.hrIndigo,
+                              color: ErpTheme.adminSlate,
                             ),
                             SizedBox(width: 6),
                             Text(
@@ -909,7 +909,7 @@ class _BillingSeriesDialogState extends State<_BillingSeriesDialog> {
                           child: FilledButton.icon(
                             onPressed: vm.isSavingSeries ? null : _addSeries,
                             style: FilledButton.styleFrom(
-                              backgroundColor: ErpTheme.hrIndigo,
+                              backgroundColor: ErpTheme.adminSlate,
                             ),
                             icon: vm.isSavingSeries
                                 ? const SizedBox(

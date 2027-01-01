@@ -135,7 +135,7 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(true),
               style: FilledButton.styleFrom(
-                backgroundColor: ErpTheme.ordersEmerald,
+                backgroundColor: ErpTheme.salesBlue,
               ),
               child: const Text('Save Receipt'),
             ),
@@ -283,9 +283,9 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                 Material(
                   color: Colors.white,
                   child: TabBar(
-                    labelColor: ErpTheme.ordersEmerald,
+                    labelColor: ErpTheme.salesBlue,
                     unselectedLabelColor: ErpTheme.slate500,
-                    indicatorColor: ErpTheme.ordersEmerald,
+                    indicatorColor: ErpTheme.salesBlue,
                     labelStyle: const TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 13,
@@ -314,7 +314,7 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                   title: 'Customer Estimate Ledger & Payments',
                   subtitle:
                       'Tracks real Estimate receivables vs customer receipts (Cash, Bank/UPI, NEFT, Cheque).',
-                  accentColor: ErpTheme.ordersEmerald,
+                  accentColor: ErpTheme.salesBlue,
                   actions: [
                     IconButton(
                       tooltip: 'Refresh',
@@ -450,7 +450,7 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                                           ? null
                                           : () => _openRecordPaymentDialog(c),
                                       style: FilledButton.styleFrom(
-                                        backgroundColor: ErpTheme.ordersEmerald,
+                                        backgroundColor: ErpTheme.salesBlue,
                                       ),
                                       child: const Text('Record Payment'),
                                     ),
@@ -550,7 +550,7 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
             title: 'TRANS Tax-Only Register (Separate from P&L)',
             subtitle:
                 'Transport customers billed on TRANS/26-27/ who pay GST only. Excluded from Estimate Ledger & P&L.',
-            accentColor: ErpTheme.purchasesOrange,
+            accentColor: ErpTheme.salesBlue,
             actions: [
               IconButton(
                 tooltip: 'Refresh',

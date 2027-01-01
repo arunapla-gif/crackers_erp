@@ -403,7 +403,7 @@ class _CustomerMasterScreenState extends State<CustomerMasterScreen> {
                                           ? null
                                           : _handleSave,
                                       style: FilledButton.styleFrom(
-                                        backgroundColor: ErpTheme.ordersEmerald,
+                                        backgroundColor: ErpTheme.salesBlue,
                                       ),
                                       icon: vm.isSaving
                                           ? const SizedBox(

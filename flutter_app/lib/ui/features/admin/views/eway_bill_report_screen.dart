@@ -76,7 +76,7 @@ class _EwayBillReportScreenState extends State<EwayBillReportScreen> {
                     title: 'E-Way Bill Auto-Fetcher',
                     subtitle:
                         'Automatically sync past E-way bills directly from government servers.',
-                    accentColor: ErpTheme.ordersEmerald,
+                    accentColor: ErpTheme.adminSlate,
                     actions: const [
                       ErpBadge(
                         label: 'GOV.IN PORTAL',
@@ -149,7 +149,7 @@ class _EwayBillReportScreenState extends State<EwayBillReportScreen> {
                         FilledButton.icon(
                           onPressed: vm.isLoading ? null : vm.fetchReport,
                           style: FilledButton.styleFrom(
-                            backgroundColor: ErpTheme.hrIndigo,
+                            backgroundColor: ErpTheme.adminSlate,
                           ),
                           icon: vm.isLoading
                               ? const SizedBox(
@@ -320,8 +320,8 @@ class _EwayBillReportScreenState extends State<EwayBillReportScreen> {
                                   children: [
                                     ErpBadge(
                                       label: 'Date: ${displayIsoDate(dayObj.date)}',
-                                      backgroundColor: ErpTheme.hrIndigoSoft,
-                                      foregroundColor: ErpTheme.hrIndigo,
+                                      backgroundColor: ErpTheme.adminSlateSoft,
+                                      foregroundColor: ErpTheme.adminSlate,
                                     ),
                                     Row(
                                       mainAxisSize: MainAxisSize.min,

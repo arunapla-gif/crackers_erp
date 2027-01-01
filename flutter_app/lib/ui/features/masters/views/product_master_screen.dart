@@ -108,7 +108,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         ErpSectionHeaderBar(
-                          accentColor: ErpTheme.salesBlue,
+                          accentColor: ErpTheme.godownTeal,
                           title: 'Product Master',
                           subtitle:
                               'Configure Invoice (INV), Estimate (EP), and Factory Processing (WIP) products.',
@@ -139,11 +139,11 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                           title: vm.editingId != null
                               ? 'Edit Product (${vm.code})'
                               : 'Product Details Master',
-                          accentColor: ErpTheme.salesBlue,
+                          accentColor: ErpTheme.godownTeal,
                           trailing: const ErpBadge(
                             label: 'AUTO CODE',
-                            backgroundColor: ErpTheme.salesBlueSoft,
-                            foregroundColor: ErpTheme.salesBlueDark,
+                            backgroundColor: ErpTheme.godownTealSoft,
+                            foregroundColor: ErpTheme.godownTealDark,
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -384,7 +384,7 @@ class _ProductMasterScreenState extends State<ProductMasterScreen> {
                                       onPressed:
                                           vm.isSaving ? null : vm.saveProduct,
                                       style: FilledButton.styleFrom(
-                                        backgroundColor: ErpTheme.ordersEmerald,
+                                        backgroundColor: ErpTheme.godownTeal,
                                       ),
                                       icon: vm.isSaving
                                           ? const SizedBox(
@@ -472,7 +472,7 @@ class _ProductGroupSection extends StatelessWidget {
     final total = grouped.values.fold<int>(0, (s, list) => s + list.length);
     return MasterFormCard(
       title: '$title ($total)',
-      accentColor: ErpTheme.salesBlue,
+      accentColor: ErpTheme.godownTeal,
       child: total == 0
           ? const Padding(
               padding: EdgeInsets.all(14),
@@ -551,9 +551,9 @@ class _ProductGroupSection extends StatelessWidget {
                                           ErpBadge(
                                             label: p.category!,
                                             backgroundColor:
-                                                ErpTheme.salesBlueSoft,
+                                                ErpTheme.godownTealSoft,
                                             foregroundColor:
-                                                ErpTheme.salesBlueDark,
+                                                ErpTheme.godownTealDark,
                                           ),
                                         MasterStatusBadge(isActive: p.isActive),
                                       ],

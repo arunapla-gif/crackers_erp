@@ -94,7 +94,7 @@ class _MaterialMasterScreenState extends State<MaterialMasterScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         ErpSectionHeaderBar(
-                          accentColor: ErpTheme.productionAmber,
+                          accentColor: ErpTheme.purchasesOrange,
                           title: 'Material Master',
                           subtitle:
                               'Manage Raw Materials (RM), pricing units, and packing conversions.',
@@ -125,11 +125,11 @@ class _MaterialMasterScreenState extends State<MaterialMasterScreen> {
                           title: vm.editingId != null
                               ? 'Edit Raw Material (${vm.code})'
                               : 'Material Master',
-                          accentColor: ErpTheme.productionAmber,
+                          accentColor: ErpTheme.purchasesOrange,
                           trailing: const ErpBadge(
                             label: 'AUTO RM CODE',
-                            backgroundColor: ErpTheme.productionAmberSoft,
-                            foregroundColor: ErpTheme.productionAmberDark,
+                            backgroundColor: ErpTheme.purchasesOrangeSoft,
+                            foregroundColor: ErpTheme.purchasesOrangeDark,
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -332,7 +332,7 @@ class _MaterialMasterScreenState extends State<MaterialMasterScreen> {
                                           vm.isSaving ? null : vm.saveMaterial,
                                       style: FilledButton.styleFrom(
                                         backgroundColor:
-                                            ErpTheme.productionAmberDark,
+                                            ErpTheme.purchasesOrangeDark,
                                       ),
                                       icon: vm.isSaving
                                           ? const SizedBox(
@@ -355,7 +355,7 @@ class _MaterialMasterScreenState extends State<MaterialMasterScreen> {
                         const SizedBox(height: 14),
                         MasterFormCard(
                           title: 'Raw Materials (${rows.length})',
-                          accentColor: ErpTheme.productionAmber,
+                          accentColor: ErpTheme.purchasesOrange,
                           trailing: SizedBox(
                             width: 240,
                             child: TextField(
@@ -521,7 +521,7 @@ class _MaterialMasterScreenState extends State<MaterialMasterScreen> {
                                                       fontWeight:
                                                           FontWeight.w900,
                                                       color: ErpTheme
-                                                          .productionAmberDark,
+                                                          .purchasesOrangeDark,
                                                     ),
                                                   ),
                                                   const SizedBox(width: 8),

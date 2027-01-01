@@ -105,7 +105,7 @@ class _UserMasterScreenState extends State<UserMasterScreen> {
                     title: 'User Access & Permissions Master',
                     subtitle:
                         'Configure users, numeric PINs, and granular module RBAC',
-                    accentColor: ErpTheme.dangerRose,
+                    accentColor: ErpTheme.adminSlate,
                     actions: [
                       IconButton(
                         onPressed: vm.isLoading ? null : vm.refresh,
@@ -134,7 +134,7 @@ class _UserMasterScreenState extends State<UserMasterScreen> {
                   title: vm.isEditing
                       ? 'Edit User: ${vm.username}'
                       : 'User Access & Permissions Master',
-                  accentColor: ErpTheme.dangerRose,
+                  accentColor: ErpTheme.adminSlate,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -275,7 +275,7 @@ class _UserMasterScreenState extends State<UserMasterScreen> {
                             FilledButton.icon(
                               onPressed: vm.isSaving ? null : vm.saveUser,
                               style: FilledButton.styleFrom(
-                                backgroundColor: ErpTheme.dangerRose,
+                                backgroundColor: ErpTheme.adminSlate,
                               ),
                               icon: vm.isSaving
                                   ? const SizedBox(
@@ -310,14 +310,14 @@ class _UserMasterScreenState extends State<UserMasterScreen> {
                                 fontSize: 13,
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: 0.7,
-                                color: ErpTheme.dangerRose,
+                                color: ErpTheme.adminSlate,
                               ),
                             ),
                             const SizedBox(width: 8),
                             ErpBadge(
                               label: '${vm.users.length}',
-                              backgroundColor: ErpTheme.dangerRoseSoft,
-                              foregroundColor: ErpTheme.dangerRose,
+                              backgroundColor: ErpTheme.adminSlateSoft,
+                              foregroundColor: ErpTheme.adminSlate,
                             ),
                           ],
                         ),
@@ -759,7 +759,7 @@ class _StaffPermissionsPanel extends StatelessWidget {
                           Center(
                             child: Checkbox(
                               value: perms.view,
-                              activeColor: ErpTheme.dangerRose,
+                              activeColor: ErpTheme.adminSlate,
                               onChanged: (v) => viewModel.setModulePermission(
                                 mod.id,
                                 'view',
@@ -770,7 +770,7 @@ class _StaffPermissionsPanel extends StatelessWidget {
                           Center(
                             child: Checkbox(
                               value: perms.add,
-                              activeColor: ErpTheme.dangerRose,
+                              activeColor: ErpTheme.adminSlate,
                               onChanged: (v) => viewModel.setModulePermission(
                                 mod.id,
                                 'add',
@@ -781,7 +781,7 @@ class _StaffPermissionsPanel extends StatelessWidget {
                           Center(
                             child: Checkbox(
                               value: perms.edit,
-                              activeColor: ErpTheme.dangerRose,
+                              activeColor: ErpTheme.adminSlate,
                               onChanged: (v) => viewModel.setModulePermission(
                                 mod.id,
                                 'edit',
@@ -936,8 +936,13 @@ class _PermChip extends StatelessWidget {
     return FilterChip(
       label: Text(label),
       selected: selected,
-      selectedColor: ErpTheme.dangerRoseSoft,
-      checkmarkColor: ErpTheme.dangerRose,
+      // Only the Delete permission is marked in red.
+      selectedColor: label == 'Delete'
+          ? ErpTheme.dangerRoseSoft
+          : ErpTheme.adminSlateSoft,
+      checkmarkColor: label == 'Delete'
+          ? ErpTheme.dangerRose
+          : ErpTheme.adminSlate,
       onSelected: onSelected,
     );
   }

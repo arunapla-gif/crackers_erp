@@ -170,7 +170,7 @@ class _FactoryDispatchScreenState extends State<FactoryDispatchScreen>
                     title: 'Factory Dispatch & Gate Pass',
                     subtitle:
                         'Dispatch sealed Master Cartons to Own Godowns (Sivakasi / Injar) or Transporters with printable zero-rupee Gate Pass PDF.',
-                    accentColor: ErpTheme.salesBlueDark,
+                    accentColor: ErpTheme.productionAmberDark,
                     actions: [
                       IconButton(
                         tooltip: 'Refresh',
@@ -185,9 +185,9 @@ class _FactoryDispatchScreenState extends State<FactoryDispatchScreen>
                 color: Colors.white,
                 child: TabBar(
                   controller: _tabController,
-                  labelColor: ErpTheme.salesBlueDark,
+                  labelColor: ErpTheme.productionAmberDark,
                   unselectedLabelColor: ErpTheme.slate500,
-                  indicatorColor: ErpTheme.salesBlue,
+                  indicatorColor: ErpTheme.productionAmberDark,
                   labelStyle: const TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 13,
@@ -652,9 +652,7 @@ class _FactoryDispatchScreenState extends State<FactoryDispatchScreen>
                     ? null
                     : _submitDispatch,
                 style: FilledButton.styleFrom(
-                  backgroundColor: vm.destinationType == 'GODOWN'
-                      ? ErpTheme.godownTeal
-                      : ErpTheme.salesBlue,
+                  backgroundColor: ErpTheme.productionAmberDark,
                 ),
                 icon: const Icon(Icons.local_shipping_rounded),
                 label: Text(
@@ -757,7 +755,7 @@ class _FactoryDispatchScreenState extends State<FactoryDispatchScreen>
                   : null,
               icon: const Icon(
                 Icons.add_circle_outline_rounded,
-                color: ErpTheme.salesBlueDark,
+                color: ErpTheme.productionAmberDark,
               ),
             ),
           ],

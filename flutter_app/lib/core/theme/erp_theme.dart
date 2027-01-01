@@ -57,9 +57,10 @@ class ErpTheme {
   static const Color hrPurpleDark = Color(0xFF6D28D9);
   static const Color hrIndigoSoft = Color(0xFFEEF2FF);
 
-  static const Color adminSlate = Color(0xFF475569);
-  static const Color adminSlateDark = Color(0xFF334155);
-  static const Color adminSlateSoft = Color(0xFFF8FAFC);
+  // Admin is dark cyan (the names are from when it was grey).
+  static const Color adminSlate = Color(0xFF0E7490);
+  static const Color adminSlateDark = Color(0xFF155E75);
+  static const Color adminSlateSoft = Color(0xFFECFEFF);
 
   static const Color ordersEmerald = Color(0xFF059669);
   static const Color ordersEmeraldSoft = Color(0xFFD1FAE5);
@@ -108,7 +109,7 @@ class ErpTheme {
           primary: adminSlate,
           dark: adminSlateDark,
           soft: adminSlateSoft,
-          gradientEnd: slate800,
+          gradientEnd: Color(0xFF164E63),
         );
     }
   }

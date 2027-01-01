@@ -147,8 +147,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               title: 'Admin',
               subtitle: 'Settings & System Tools',
               icon: Icons.admin_panel_settings_rounded,
-              gradientColors: const [Color(0xFF475569), Color(0xFF1E293B)],
-              shadowColor: const Color(0xFF334155),
+              gradientColors: const [Color(0xFF0E7490), Color(0xFF164E63)],
+              shadowColor: const Color(0xFF155E75),
               onTap: () => _go(context, _firstAdminRoute(user)),
             ),
         ];

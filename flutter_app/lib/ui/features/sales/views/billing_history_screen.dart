@@ -76,7 +76,7 @@ class _BillingHistoryScreenState extends State<BillingHistoryScreen> {
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 1180),
                     child: ErpSectionHeaderBar(
-                      accentColor: ErpTheme.hrPurple,
+                      accentColor: ErpTheme.salesBlue,
                       title: 'Billing History',
                       subtitle:
                           'Search past Tax Invoices, Estimates & Performa invoices.',

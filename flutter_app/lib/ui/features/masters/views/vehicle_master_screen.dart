@@ -92,7 +92,7 @@ class _VehicleMasterScreenState extends State<VehicleMasterScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         ErpSectionHeaderBar(
-                          accentColor: ErpTheme.godownTeal,
+                          accentColor: ErpTheme.salesBlue,
                           title: 'Vehicle Master',
                           subtitle:
                               'Create vehicles and attach drivers used for stock transfers between godowns.',
@@ -123,7 +123,7 @@ class _VehicleMasterScreenState extends State<VehicleMasterScreen> {
                           title: vm.editingId != null
                               ? 'Edit Vehicle Details'
                               : 'Vehicle Master',
-                          accentColor: ErpTheme.godownTeal,
+                          accentColor: ErpTheme.salesBlue,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -266,7 +266,7 @@ class _VehicleMasterScreenState extends State<VehicleMasterScreen> {
                                       onPressed:
                                           vm.isSaving ? null : vm.saveVehicle,
                                       style: FilledButton.styleFrom(
-                                        backgroundColor: ErpTheme.godownTeal,
+                                        backgroundColor: ErpTheme.salesBlue,
                                       ),
                                       icon: vm.isSaving
                                           ? const SizedBox(
@@ -289,7 +289,7 @@ class _VehicleMasterScreenState extends State<VehicleMasterScreen> {
                         const SizedBox(height: 14),
                         MasterFormCard(
                           title: 'Saved Vehicles (${vm.vehicles.length})',
-                          accentColor: ErpTheme.godownTeal,
+                          accentColor: ErpTheme.salesBlue,
                           child: vm.vehicles.isEmpty
                               ? const ErpEmptyState(
                                   icon: Icons.directions_car_outlined,
@@ -342,7 +342,7 @@ class _VehicleMasterScreenState extends State<VehicleMasterScreen> {
                                                         fontWeight:
                                                             FontWeight.w900,
                                                         color: ErpTheme
-                                                            .godownTealDark,
+                                                            .salesBlueDark,
                                                       ),
                                                     ),
                                                   ),
@@ -406,7 +406,7 @@ class _VehicleMasterScreenState extends State<VehicleMasterScreen> {
                                                         fontWeight:
                                                             FontWeight.w900,
                                                         color: ErpTheme
-                                                            .godownTealDark,
+                                                            .salesBlueDark,
                                                       ),
                                                     ),
                                                     if ((v.name ?? '')

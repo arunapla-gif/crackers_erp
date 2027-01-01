@@ -1034,6 +1034,18 @@ class _ErpAdminStaffShell extends StatelessWidget {
       activeDocNumber: activeDocNumber,
     );
     final palette = ErpTheme.paletteFor(meta.section);
+    // Selected tabs, chips and buttons take a pale shade of the module's
+    // colour instead of the same lavender on every screen.
+    final theme = Theme.of(context);
+    final body = Theme(
+      data: theme.copyWith(
+        colorScheme: theme.colorScheme.copyWith(
+          secondaryContainer: palette.soft,
+          onSecondaryContainer: palette.dark,
+        ),
+      ),
+      child: child,
+    );
 
     final sections = <({String label, ErpSectionPalette palette, List<ErpNavMenuItem> items})>[
       if (user.showSalesSection)
@@ -1276,7 +1288,7 @@ class _ErpAdminStaffShell extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Expanded(child: child),
+                  Expanded(child: body),
                 ],
               ),
             );
@@ -1428,7 +1440,7 @@ class _ErpAdminStaffShell extends StatelessWidget {
                 ),
               ),
             ),
-            body: child,
+            body: body,
           );
         },
       ),
