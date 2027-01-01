@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:crackers_erp/domain/models/json_helpers.dart';
 import 'package:crackers_erp/core/constants/indian_states.dart';
 import 'package:crackers_erp/core/theme/erp_theme.dart';
 import 'package:crackers_erp/core/utils/inr_formatter.dart';
@@ -73,7 +74,7 @@ class _BillingScreenState extends State<BillingScreen> {
 
   void _syncControllers() {
     final h = widget.viewModel.header;
-    _syncCtrl(_dateCtrl, h.date);
+    _syncCtrl(_dateCtrl, displayIsoDate(h.date));
     _syncCtrl(_numberCtrl, h.number);
     _syncCtrl(_custAddressCtrl, h.customerAddress);
     _syncCtrl(_vehicleCtrl, h.vehicleNo);
@@ -82,7 +83,7 @@ class _BillingScreenState extends State<BillingScreen> {
   }
 
   Future<void> _pickDate() async {
-    final initial = DateTime.tryParse(_dateCtrl.text) ?? DateTime.now();
+    final initial = DateTime.tryParse(widget.viewModel.header.date) ?? DateTime.now();
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
@@ -395,6 +396,7 @@ class _BillingScreenState extends State<BillingScreen> {
               suffixIcon: Icon(Icons.calendar_today_rounded, size: 18),
             ),
           ),
+          if (vm.isDateNotToday) _buildOldDateWarning(vm),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -449,6 +451,47 @@ class _BillingScreenState extends State<BillingScreen> {
                 label: const Text('Clear Draft'),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOldDateWarning(BillingViewModel vm) {
+    final days = vm.billDateAgeInDays;
+    final date = displayIsoDate(vm.header.date);
+    final message = days > 0
+        ? 'Bill date is $days ${days == 1 ? 'day' : 'days'} old: $date'
+        : 'Bill date is not today: $date';
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF3C7),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFF59E0B)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.warning_amber_rounded,
+            size: 18,
+            color: Color(0xFF92400E),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: Color(0xFF92400E),
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: vm.useTodayDate,
+            child: const Text('Use today'),
           ),
         ],
       ),

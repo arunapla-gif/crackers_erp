@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 
+import 'package:crackers_erp/domain/models/json_helpers.dart';
 import 'package:crackers_erp/core/theme/erp_theme.dart';
 import 'package:crackers_erp/domain/models/daily_production.dart';
 import 'package:crackers_erp/domain/models/wip_product.dart';
@@ -881,7 +882,7 @@ class _DailyProductionScreenState extends State<DailyProductionScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Production Entry?'),
         content: Text(
-          'Remove ${record.employeeName}\'s production log for ${record.isoDate} (${record.totalPieces} pcs)?',
+          'Remove ${record.employeeName}\'s production log for ${displayIsoDate(record.isoDate)} (${record.totalPieces} pcs)?',
         ),
         actions: [
           TextButton(
@@ -1400,7 +1401,7 @@ class _DailyProductionScreenState extends State<DailyProductionScreen> {
                                 Row(
                                   children: [
                                     Text(
-                                      vm.selectedIsoDate,
+                                      displayIsoDate(vm.selectedIsoDate),
                                       style: const TextStyle(
                                         fontSize: 11,
                                         color: ErpTheme.slate500,
@@ -2081,7 +2082,7 @@ class _DailyProductionScreenState extends State<DailyProductionScreen> {
                   Row(
                     children: [
                       ErpBadge(
-                        label: rec.isoDate,
+                        label: displayIsoDate(rec.isoDate),
                         backgroundColor: ErpTheme.slate100,
                         foregroundColor: ErpTheme.slate700,
                       ),

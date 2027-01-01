@@ -59,3 +59,19 @@ String toIsoCalendarDate(DateTime date) {
   return '$y-$m-$d';
 }
 
+
+/// Day, month, year for the screen: 01 Jan 2027.
+/// Text that is not a date is returned unchanged.
+String toDisplayDate(DateTime date) {
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  final day = date.day.toString().padLeft(2, '0');
+  return '$day ${months[date.month - 1]} ${date.year}';
+}
+
+String displayIsoDate(String iso) {
+  final date = DateTime.tryParse(iso);
+  return date == null ? iso : toDisplayDate(date);
+}

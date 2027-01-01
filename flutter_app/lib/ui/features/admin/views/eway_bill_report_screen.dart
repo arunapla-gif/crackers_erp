@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:crackers_erp/domain/models/json_helpers.dart';
 import 'package:crackers_erp/core/theme/erp_theme.dart';
 import 'package:crackers_erp/ui/core/adaptive_shell.dart';
 import 'package:crackers_erp/ui/core/erp_crud_widgets.dart';
@@ -314,7 +315,7 @@ class _EwayBillReportScreenState extends State<EwayBillReportScreen> {
                                   runSpacing: 8,
                                   children: [
                                     ErpBadge(
-                                      label: 'Date: ${dayObj.date}',
+                                      label: 'Date: ${displayIsoDate(dayObj.date)}',
                                       backgroundColor: ErpTheme.hrIndigoSoft,
                                       foregroundColor: ErpTheme.hrIndigo,
                                     ),
@@ -398,7 +399,7 @@ class _EwayBillReportScreenState extends State<EwayBillReportScreen> {
                                   runSpacing: 8,
                                   children: [
                                     ErpBadge(
-                                      label: 'Date: ${errObj.date}',
+                                      label: 'Date: ${displayIsoDate(errObj.date)}',
                                       backgroundColor: ErpTheme.slate100,
                                       foregroundColor: ErpTheme.slate700,
                                     ),

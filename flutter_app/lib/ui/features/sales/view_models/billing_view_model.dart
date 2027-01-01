@@ -20,11 +20,53 @@ class BillingViewModel extends ChangeNotifier {
     required BillingRepository billingRepository,
     required MasterRepository masterRepository,
     required AdminRepository adminRepository,
-  }) : _billingRepo = billingRepository,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now,
+       _billingRepo = billingRepository,
        _masterRepo = masterRepository,
        _adminRepo = adminRepository {
+    _dateDay = _today;
+    _header = _header.copyWith(date: _today);
     _loadDraftFromStorage();
+    _refreshOldDate();
     _recalculate();
+  }
+
+  final DateTime Function() _clock;
+
+  /// The day on which the bill date was last set, by the app or the user.
+  late String _dateDay;
+
+  String get _today => toIsoCalendarDate(_clock());
+
+  /// A new bill whose date is not today. Saved bills keep their own date.
+  bool get isDateNotToday => !_isEditingExisting && _header.date != _today;
+
+  /// How many days the bill date is behind today (negative if ahead).
+  int get billDateAgeInDays {
+    final date = DateTime.tryParse(_header.date);
+    if (date == null) return 0;
+    return (DateTime.parse(_today).difference(date).inHours / 24).round();
+  }
+
+  void useTodayDate() => updateHeader(date: _today);
+
+  bool get _isBillEmpty =>
+      _header.customer.isEmpty &&
+      _header.vehicleNo.isEmpty &&
+      _header.ewayBillNo.isEmpty &&
+      _rows.every((r) => r.product.trim().isEmpty && r.rate == 0) &&
+      _chargeRows.every((c) => c.value == 0);
+
+  /// An empty bill left over from an earlier day takes today's date.
+  /// A half-typed one keeps its date; the screen warns instead.
+  bool _refreshOldDate() {
+    if (_isEditingExisting || _dateDay == _today || !_isBillEmpty) {
+      return false;
+    }
+    _dateDay = _today;
+    _header = _header.copyWith(date: _today);
+    return true;
   }
 
   final BillingRepository _billingRepo;
@@ -111,6 +153,8 @@ class BillingViewModel extends ChangeNotifier {
   void _loadDraftFromStorage() {
     final savedCart = _billingRepo.loadDraftCart();
     if (savedCart != null) {
+      // Drafts saved before this field existed count as an earlier day.
+      _dateDay = parseOptionalString(savedCart['dateDay']) ?? '';
       final type = (savedCart['currentType'] ?? 'INV').toString().toUpperCase();
       if (type == 'INV' || type == 'EST' || type == 'PRO') {
         _docType = type;
@@ -147,6 +191,7 @@ class BillingViewModel extends ChangeNotifier {
       'currentType': _docType,
       'originState': _originState,
       'billState': _billState,
+      'dateDay': _dateDay,
       'rows': _rows.map((r) => r.toJson()).toList(),
       'chargeRows': _chargeRows.map((c) => c.toJson()).toList(),
     });
@@ -154,6 +199,11 @@ class BillingViewModel extends ChangeNotifier {
   }
 
   Future<void> initialize({bool forceRefresh = false}) async {
+    // The app may have been left open overnight.
+    if (_refreshOldDate()) {
+      _persistDraft().ignore();
+      notifyListeners();
+    }
     if (_isLoading) return;
     if (_initializedMasters && !forceRefresh) {
       _checkGatewayTrigger();
@@ -396,6 +446,7 @@ class BillingViewModel extends ChangeNotifier {
     if (series != null && series != _header.series) {
       nextNumber = _nextNumberForSeries(selectedProfile, series);
     }
+    if (date != null) _dateDay = _today;
     _header = _header.copyWith(
       date: date,
       series: series,
@@ -720,6 +771,8 @@ class BillingViewModel extends ChangeNotifier {
         ewayBillNo: '',
         number: nextNo,
       );
+      // The next bill keeps this date for the rest of today.
+      _dateDay = _today;
       _recalculate();
       _successMessage = 'Document $fullNumber saved successfully!';
       return fullNumber;
@@ -772,8 +825,9 @@ class BillingViewModel extends ChangeNotifier {
     _rows = [BillingRow(id: _nextLocalId(), product: '')];
     _chargeRows = [AdditionalChargeRow(id: _nextLocalId())];
     _customRates = const {};
+    _dateDay = _today;
     _header = BillingHeader(
-      date: toIsoCalendarDate(DateTime.now()),
+      date: _today,
       series: '',
       number: '',
     );

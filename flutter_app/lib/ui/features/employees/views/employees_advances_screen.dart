@@ -533,7 +533,7 @@ class _EmployeesAdvancesScreenState extends State<EmployeesAdvancesScreen> {
                                       ),
                                     ),
                                     subtitle: Text(
-                                      toIsoCalendarDate(adv.date),
+                                      toDisplayDate(adv.date),
                                       style: const TextStyle(
                                         fontSize: 12,
                                         color: ErpTheme.slate500,
@@ -1106,7 +1106,7 @@ class _EmployeesAdvancesScreenState extends State<EmployeesAdvancesScreen> {
                 ),
               ),
               subtitle: Text(
-                '${toIsoCalendarDate(adv.date)} • ${adv.description ?? adv.type}',
+                '${toDisplayDate(adv.date)} • ${adv.description ?? adv.type}',
                 style: const TextStyle(fontSize: 12, color: ErpTheme.slate500),
               ),
               trailing: Column(

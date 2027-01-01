@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import 'package:crackers_erp/domain/models/json_helpers.dart';
 import 'package:crackers_erp/core/theme/erp_theme.dart';
 import 'package:crackers_erp/domain/models/audit_log.dart';
 import 'package:crackers_erp/ui/core/adaptive_shell.dart';
@@ -457,7 +458,7 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
                   child: Text(
                     'By ${log.username} (${log.userRole})'
                     '${log.employeeName != null ? '  •  Worker: ${log.employeeName}' : ''}'
-                    '${log.targetDate != null ? '  •  Date: ${log.targetDate}' : ''}',
+                    '${log.targetDate != null ? '  •  Date: ${displayIsoDate(log.targetDate!)}' : ''}',
                     style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w800,
